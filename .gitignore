@@ -1,0 +1,14 @@
+# Папки с контекстом для нейросети
+/Skyrim mods/
+/.papyrus/
+/Skyrimnet and plugins/
+/skyrimnet-devkit-1.1.1/
+/SkyrimNet-ExamplePlugin-main/
+/Tutorial-SkyrimNet-ExamplePlugin-main/
+/docs/
+
+# Служебные артефакты сессий ZCode
+/.zcode/
+
+# Локальные сборки и релизные zip (на GitHub - через Releases)
+/dist/

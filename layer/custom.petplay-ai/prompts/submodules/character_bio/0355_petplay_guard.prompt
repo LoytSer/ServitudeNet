@@ -1,0 +1,27 @@
+{% if render_mode == "full" or render_mode == "thoughts" or render_mode == "transform" %}
+{% if actorUUID != player.UUID %}
+{% set isGuard = papyrus_util("GetIntValue", actorUUID, "MPN_IsGuard", 0) %}
+{% if isGuard == 1 %}
+{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}
+{% if aiOn == 1 %}
+{#
+  Mothra's Petplay AI: laws of the hold for city guards. The dossier is
+  published by MPN_Bridge every 10 seconds (MPN_LawsText, current hold only:
+  the player's class here and the prohibitions in force). GUARD GATE: the
+  bridge marks guards with per-actor StorageUtil "MPN_IsGuard" (IsGuard()
+  actor-base flag, the same detection Petplay's own law watch uses) - there
+  is NO "GuardFaction" in the game (lesson 0.9.3: guards live in per-hold
+  factions like GuardFactionWhiterun, and the old faction gate silently
+  never passed).
+#}
+### Petplay laws of the hold
+Pets are a legal status in Skyrim, registered at each hold's court. An owner may lead their pet through the streets on a leash and decide what the pet wears - or doesn't wear - in public: that is lawful and acceptable, guard business as usual, nothing to make a scene about.
+{% set laws = papyrus_util("GetStringValue", "none", "MPN_LawsText", "") %}
+{% if length(laws) > 0 %}
+- {{ laws }}
+- If you see these laws broken, a warning comes first; a repeat offense is the hold's business and costs gold.
+{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}

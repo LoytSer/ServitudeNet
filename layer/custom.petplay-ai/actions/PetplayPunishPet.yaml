@@ -1,0 +1,39 @@
+name: PetplayPunishPet
+description: >-
+  Carry out a punishment on {{ player.name }}: the bond drops by the amount
+  you choose, and optionally a share of the pet's gold is taken as
+  compensation.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Actions
+executionFunctionName: PunishPet
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: offense
+    description: "What the pet is punished for, in a few words, e.g. 'broke their deal'."
+  - type: dynamic
+    name: bondLoss
+    description: "How much bond to take: 5 for a light scolding, 10 for a normal punishment, up to 25 for a serious one."
+  - type: dynamic
+    name: takeGold
+    description: "1 to also take gold as compensation, 0 to leave the purse alone."
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} punished {{ player.name }} for {{ offense }}."
+isShortLived: false
+enabled: true
+defaultPriority: 5

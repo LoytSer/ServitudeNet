@@ -1,0 +1,38 @@
+name: PetplayAssignErrand
+description: >-
+  Send {{ player.name }} on an errand: the exact type from your errand list.
+  The action is silent - the errand runs its own course (the journal tracks
+  it for your pet, and a few devices may be locked on them for the walk).
+  One errand at a time.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Actions
+executionFunctionName: AssignErrand
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: errandType
+    description: "Exact errand name from your list: 'Delivery', 'Fetch', 'Solicitation' or 'Breeding'."
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "none", "MPN_CanErrand", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} sent {{ player.name }} on an errand."
+isShortLived: false
+enabled: true
+defaultPriority: 5

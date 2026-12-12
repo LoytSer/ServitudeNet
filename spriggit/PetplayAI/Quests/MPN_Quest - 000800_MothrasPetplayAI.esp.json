@@ -1,0 +1,81 @@
+{
+  "FormKey": "000800:MothrasPetplayAI.esp",
+  "EditorID": "MPN_Quest",
+  "VirtualMachineAdapter": {
+    "Scripts": [
+      {
+        "Name": "MPN_Bridge",
+        "Properties": [
+          {
+            "MutagenObjectType": "ScriptObjectProperty",
+            "Name": "PlayerRef",
+            "Object": "000014:Skyrim.esm"
+          }
+        ]
+      },
+      {
+        "Name": "MPN_Actions",
+        "Properties": []
+      },
+      {
+        "Name": "MPN_Scenes",
+        "Properties": []
+      },
+      {
+        "Name": "MPN_MCM",
+        "Properties": [
+          {
+            "MutagenObjectType": "ScriptObjectProperty",
+            "Name": "Bridge",
+            "Object": "000800:MothrasPetplayAI.esp"
+          }
+        ]
+      },
+      {
+        "Name": "MPN_UI",
+        "Properties": []
+      }
+    ],
+    "FileName": "",
+    "Aliases": [
+      {
+        "Property": {
+          "Name": "",
+          "Object": "000800:MothrasPetplayAI.esp",
+          "Alias": 0
+        },
+        "Scripts": [
+          {
+            "Name": "MPN_PlayerAlias",
+            "Properties": [
+              {
+                "MutagenObjectType": "ScriptObjectProperty",
+                "Name": "Bridge",
+                "Object": "000800:MothrasPetplayAI.esp"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "Name": {
+    "TargetLanguage": "English",
+    "Value": "Mothra's Petplay AI"
+  },
+  "Flags": [
+    "StartGameEnabled"
+  ],
+  "Priority": 50,
+  "NextAliasID": 1,
+  "Aliases": [
+    {
+      "Name": "PlayerAlias",
+      "Flags": [
+        "AllowReuseInQuest"
+      ],
+      "UniqueActor": "000007:Skyrim.esm",
+      "VoiceTypes": "Null"
+    }
+  ]
+}

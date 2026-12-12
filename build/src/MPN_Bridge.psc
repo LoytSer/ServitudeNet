@@ -1,0 +1,1252 @@
+Scriptname MPN_Bridge extends Quest
+{Мост между Mothra's Petplay и SkyrimNet (квест MPN_Quest).
+
+В AI-режиме мост:
+- отключает случайную активность Petplay (шансы событий и сделок, разговоры о
+  весе/возбуждении), запоминая прежние настройки;
+- получает от патченного Petplay события ModEvent (MPN_Offense, MPN_DealPhase,
+  MPN_PlayerAsk) и передаёт их нейросети (RegisterEvent + DirectNarration);
+- каждые 10 секунд публикует снапшот состояния в StorageUtil (ключи MPN_*),
+  откуда их читают промпт-подмодули через papyrus_util.
+
+Решения (какая сделка, наказывать ли, прощать ли) принимает LLM через
+действия из слоя custom.petplay-ai (см. MPN_Actions).}
+
+Actor Property PlayerRef Auto
+
+Bool aiActive = False        ; зеркало флага MPN_AI (для быстрой проверки в тиках)
+Actor markedOwner = None     ; актер, помеченный как владелец (ключ MPN_IsOwner)
+String wordDuePhase = ""     ; отложенный нарратив по сделке (мир не был готов - см. OnMPNDealPhase)
+String wordDueDeal = ""
+Bool dungeonSeen = False     ; были в данже (для паузы после выхода - см. CheckOwnerInitiative)
+Float dungeonLeftRT = 0.0    ; реальное время выхода из данжа
+Bool nudgePending = False    ; позыв, вооружённый из MCM (ждёт закрытия меню)
+Float nudgeArmedRT = 0.0     ; реальное время вооружения позыва (защита от зависания)
+Float lastStoryThoughtRT = -999.0  ; реальное время последней мысли по сторибоксу (анти-спам)
+
+; ===========================================================================
+; Инициализация
+; ===========================================================================
+
+Event OnInit()
+    RegisterBridgeEvents()
+    If MPN_State.IsOn() && CanEnable(False)
+        ActivateAIMode(True)
+    EndIf
+EndEvent
+
+; Вызывается из MPN_PlayerAlias и из MCM (пульс при каждой загрузке игры).
+Function OnGameLoaded()
+    RegisterBridgeEvents()
+    ; SkyUI держит список вкладок MCM в сейве, а штатный триггер пересборки
+    ; (SKI_PlayerLoadGameAlias -> OnGameReload -> CheckVersion) у квеста нет.
+    ; Все три скрипта сидят на одном квесте - пересобираем вкладки сами,
+    ; при каждой загрузке, без зависимости от механики версий SkyUI.
+    MPN_MCM mcm = self as MPN_MCM
+    If mcm
+        mcm.MPN_EnsurePages()
+    EndIf
+    If MPN_State.IsOn()
+        ActivateAIMode(True)      ; повторно: свойства квестов живут в сейве,
+                                  ; но MCM мог их переписать
+    EndIf
+    MPN_MarkGuards()              ; стражи рядом при загрузке - сразу с меткой
+    MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): сейв со «висящим» событием лечим при загрузке
+    ; PETPLAY-AI (0.13.0): будильник нашей ночной сцены не переживает
+    ; сейв/лоад - перевзводим (ядро -> ядро, см. MPN_Scenes.OnLoadRearm)
+    MPN_Scenes sc = Self as MPN_Scenes
+    If sc
+        sc.OnLoadRearm()
+    EndIf
+    ; PETPLAY-AI (0.15.0): панель Magelight - регистрации, слушатель страницы
+    ; и клавиша не переживают загрузку (ядро -> ядро, MPN_UI.SetupSession)
+    MPN_UI ui = Self as MPN_UI
+    If ui
+        ui.SetupSession()
+    EndIf
+EndFunction
+
+; Пометить стражу рядом (StorageUtil "MPN_IsGuard" на актера): так 0355
+; находит стражей в промпте. УРОК 0.9.3: фактии "GuardFaction" в игре НЕТ -
+; ванильные стражи сидят в per-hold факциях (GuardFactionWhiterun и т.п.),
+; гейт is_in_faction(actorUUID, "GuardFaction") молча проваливался всегда,
+; досье законов не доходило ни до одного стражника. Детект теперь тот же,
+; что у самого Petplay (pc_DealsQuest.GuardWitness): флаг IsGuard() на базе
+; актора. Пометка пишется в cosave StorageUtil и переживает сейвы; страж не
+; перестаёт быть стражем, так что повторные проходы ничего не портят.
+; Тик моста (10 с) обновляет метки в радиусе 3000 - если стража подгрузили и
+; заговорили с ним в первые секунды, его первый промпт может выйти без
+; досье, следующий уже с ним.
+Function MPN_MarkGuards()
+    Actor[] near = MiscUtil.ScanCellNPCs(PlayerRef, 3000.0, None, True)
+    Int i = 0
+    While i < near.Length
+        If near[i] && near[i].IsGuard()
+            StorageUtil.SetIntValue(near[i], "MPN_IsGuard", 1)
+        EndIf
+        i += 1
+    EndWhile
+EndFunction
+
+; ===========================================================================
+; --- MP PLUGIN SECTION (инвариант 0.13.0): страховки, канал ModEvent,
+; подавление шансов и обработчики ниже - код ИНТЕГРАЦИИ Mothra's Petplay
+; (плюс PublishLaws и court-блок в PublishSnapshot). При выделении MP в
+; отдельный плагин этот кластер переезжает туда целиком; полная карта
+; "ядро / плагин / отложено" - docs/PATCH_NOTES.md, 0.13.0. До этого блока -
+; ядро (пульс загрузки, метки ролей).
+; ===========================================================================
+
+; PETPLAY-AI (0.11.0): страховка "мёртвый слот / живой менеджер". Слоты
+; Мотры (ppc_eventSlot) в execute() при "не то место/время" молча зовут
+; eventDone - eventRunning менеджера повисает навсегда и блокирует все
+; сцены (кейс 12/08: Walkies, запущенная в таверне; сейв остался с висящим
+; событием). Лечение: флаг MPN_EventAbort (награды нет - гейт 0.9.4,
+; событие не состоялось) + resetEventState + тихое событие в ленту,
+; чтобы LLM не ждал прогулки, которой нет.
+Function MPN_StuckEventWatch()
+    pp_eventManager em = MPN_State.Em()
+    If !em || !em.eventRunning
+        Return
+    EndIf
+    String nm = StorageUtil.GetStringValue(None, "pc_eventName", "")
+    If nm == "" || !MPN_Events.SlotDead(em, nm)
+        Return
+    EndIf
+    StorageUtil.SetIntValue(None, "MPN_EventAbort", 1)
+    em.resetEventState(True)
+    SkyrimNetApi.RegisterPersistentEvent("The '" + nm + "' scene quietly fell through - it never truly began.", PlayerRef, None)
+EndFunction
+
+; ===========================================================================
+; PETPLAY-AI (0.13.0): В3'-мини-сцена "ночь на витрине" переехала из моста
+; в ядро (scripts/MPN_Scenes.psc, сцена "A night on display") и стала
+; полноценным ивентом: попадает в скоуп через каталог (SceneCatalog),
+; стартует
+; действием ядра OwnerStartScene; авто-спас инн-сцены MP УДАЛЁН (решение
+; пользователя): при смерти сцены MP владелец получает только честный
+; foundered-отчёт. Будильник ночи - MPN_Scenes.OnLoadRearm.
+; ===========================================================================
+
+Function RegisterBridgeEvents()
+    UnregisterForModEvent("MPN_Offense")
+    UnregisterForModEvent("MPN_DealPhase")
+    UnregisterForModEvent("MPN_PlayerAsk")
+    UnregisterForModEvent("MPN_Errand")
+    UnregisterForModEvent("MPN_Court")
+    UnregisterForModEvent("MPN_Bowl")
+    UnregisterForModEvent("MPN_Story")
+    UnregisterForModEvent("MPN_SceneLine")
+    If !MPN_State.PetplayInstalled()
+        Return
+    EndIf
+    RegisterForModEvent("MPN_Offense", "OnMPNOffense")
+    RegisterForModEvent("MPN_DealPhase", "OnMPNDealPhase")
+    RegisterForModEvent("MPN_PlayerAsk", "OnMPNPlayerAsk")
+    RegisterForModEvent("MPN_Errand", "OnMPNErrand")
+    RegisterForModEvent("MPN_Court", "OnMPNCourt")
+    RegisterForModEvent("MPN_Bowl", "OnMPNBowl")
+    RegisterForModEvent("MPN_Story", "OnMPNStory")
+    RegisterForModEvent("MPN_SceneLine", "OnMPNSceneLine")
+EndFunction
+
+; ===========================================================================
+; Включение / выключение AI-режима (из MCM)
+; ===========================================================================
+
+; Можно ли включить AI-режим. Тихий режим (для OnInit) не пишет уведомления.
+Bool Function CanEnable(Bool verbose)
+    If !MPN_State.PetplayInstalled()
+        If verbose
+            Debug.Notification("[Petplay AI] Mothra's Petplay is not installed.")
+        EndIf
+        Return False
+    EndIf
+    If !MPN_Compat.IsSkyrimNetCompatible()
+        If verbose
+            Debug.Notification("[Petplay AI] SkyrimNet " + MPN_Compat.MinimumVersion() + "+ is required.")
+        EndIf
+        Return False
+    EndIf
+    Return True
+EndFunction
+
+; Включить/выключить. Возвращает фактическое состояние.
+Bool Function SetAI(Bool on)
+    If on
+        If !CanEnable(True)
+            Return False
+        EndIf
+        ActivateAIMode(False)
+    Else
+        DeactivateAIMode()
+    EndIf
+    Return aiActive
+EndFunction
+
+; Применить AI-режим: сохранить и обнулить случайные шансы Petplay.
+; SaveChances сама не затирает уже сохранённые значения (флаг MPN_ChancesSaved).
+Function ActivateAIMode(Bool reassert)
+    pc_DealsQuest d = MPN_State.Deals()
+    pp_eventManager em = MPN_State.Em()
+    If !d || !em
+        Return
+    EndIf
+    SaveChances(d, em)
+    ; события Pet Project: все случайные входы в ноль
+    em.breakfastChance = 0
+    em.wakeUpChance = 0
+    em.cityEnterChance = 0
+    em.homeEnterChance = 0
+    em.otherLocationChance = 0
+    em.pollChance = 0
+    ; сделки: случайные офферы в ноль, разговоры о весе/возбуждении выключить
+    d.ChanceHome = 0
+    d.ChanceCity = 0
+    d.ChanceOther = 0
+    d.ChancePoll = 0
+    d.WeightTalks = False
+    d.ArousalTalks = False
+    StorageUtil.SetIntValue(None, MPN_State.KeyAI(), 1)
+    aiActive = True
+    RegisterForSingleUpdate(2.0)
+    If !reassert
+        MPN_Events.SendAIEvent(True, MPN_State.Owner(), PlayerRef)
+        Debug.Notification("[Petplay AI] The owner's decisions are now the AI's.")
+    EndIf
+EndFunction
+
+; Вернуть настройки Petplay и выключить AI-режим.
+Function DeactivateAIMode()
+    pc_DealsQuest d = MPN_State.Deals()
+    pp_eventManager em = MPN_State.Em()
+    If d && em
+        RestoreChances(d, em)
+    EndIf
+    StorageUtil.SetIntValue(None, MPN_State.KeyAI(), 0)
+    aiActive = False
+    UnregisterForUpdate()
+    ; PETPLAY-AI (0.14.0): тик остановлен - закрываем категории, чтобы
+    ; действия слоя не оставались доступными по старым флагам
+    StorageUtil.SetIntValue(None, "MPN_CanScene", 0)
+    StorageUtil.SetIntValue(None, "MPN_CanOwnScene", 0)
+    StorageUtil.SetIntValue(None, "MPN_CanErrand", 0)
+    StorageUtil.SetIntValue(None, "MPN_CourtOpen", 0)
+    MPN_Events.SendAIEvent(False, MPN_State.Owner(), PlayerRef)
+    Debug.Notification("[Petplay AI] Mothra's Petplay runs its own scripts again.")
+EndFunction
+
+; --- сохранение/восстановление ванильных настроек ---
+
+Function SaveChances(pc_DealsQuest d, pp_eventManager em)
+    If StorageUtil.GetIntValue(None, MPN_State.KeySavedChances(), 0) == 1
+        Return                      ; уже сохранены - не затирать нулями
+    EndIf
+    StorageUtil.SetIntValue(None, "MPN_CH_breakfast", em.breakfastChance)
+    StorageUtil.SetIntValue(None, "MPN_CH_wakeUp", em.wakeUpChance)
+    StorageUtil.SetIntValue(None, "MPN_CH_cityEnter", em.cityEnterChance)
+    StorageUtil.SetIntValue(None, "MPN_CH_homeEnter", em.homeEnterChance)
+    StorageUtil.SetIntValue(None, "MPN_CH_otherLocation", em.otherLocationChance)
+    StorageUtil.SetIntValue(None, "MPN_CH_poll", em.pollChance)
+    StorageUtil.SetIntValue(None, "MPN_CH_dealHome", d.ChanceHome)
+    StorageUtil.SetIntValue(None, "MPN_CH_dealCity", d.ChanceCity)
+    StorageUtil.SetIntValue(None, "MPN_CH_dealOther", d.ChanceOther)
+    StorageUtil.SetIntValue(None, "MPN_CH_dealPoll", d.ChancePoll)
+    StorageUtil.SetIntValue(None, "MPN_CH_weightTalks", d.WeightTalks as Int)
+    StorageUtil.SetIntValue(None, "MPN_CH_arousalTalks", d.ArousalTalks as Int)
+    StorageUtil.SetIntValue(None, MPN_State.KeySavedChances(), 1)
+EndFunction
+
+Function RestoreChances(pc_DealsQuest d, pp_eventManager em)
+    If StorageUtil.GetIntValue(None, MPN_State.KeySavedChances(), 0) != 1
+        Return
+    EndIf
+    em.breakfastChance = StorageUtil.GetIntValue(None, "MPN_CH_breakfast", 25)
+    em.wakeUpChance = StorageUtil.GetIntValue(None, "MPN_CH_wakeUp", 25)
+    em.cityEnterChance = StorageUtil.GetIntValue(None, "MPN_CH_cityEnter", 30)
+    em.homeEnterChance = StorageUtil.GetIntValue(None, "MPN_CH_homeEnter", 30)
+    em.otherLocationChance = StorageUtil.GetIntValue(None, "MPN_CH_otherLocation", 20)
+    em.pollChance = StorageUtil.GetIntValue(None, "MPN_CH_poll", 15)
+    d.ChanceHome = StorageUtil.GetIntValue(None, "MPN_CH_dealHome", 30)
+    d.ChanceCity = StorageUtil.GetIntValue(None, "MPN_CH_dealCity", 40)
+    d.ChanceOther = StorageUtil.GetIntValue(None, "MPN_CH_dealOther", 25)
+    d.ChancePoll = StorageUtil.GetIntValue(None, "MPN_CH_dealPoll", 10)
+    d.WeightTalks = StorageUtil.GetIntValue(None, "MPN_CH_weightTalks", 1) == 1
+    d.ArousalTalks = StorageUtil.GetIntValue(None, "MPN_CH_arousalTalks", 1) == 1
+    StorageUtil.UnSetIntValue(None, MPN_State.KeySavedChances())
+EndFunction
+
+; ===========================================================================
+; События от патченного Petplay
+; ===========================================================================
+; ПРАВИЛО ModEvent (урок 0.8.5, Papyrus-лог 12/06/2026): текущий SKSE сверяет
+; ЧИСЛО и типы аргументов СТРОГО - параметры обработчика должны в точности
+; повторять пуш отправителя, позиционно, без автозаполнения eventName/sender.
+; Классическая 4-параметровая сигнатура (eventName, strArg, numArg, sender)
+; с нашими двумя пушами (String + Float) убивала событие ЦЕЛИКОМ: "Incorrect
+; number of arguments... Expected 4, got 2" - обработчик не вызывался вовсе
+; (тот же урок зафиксирован в DDCI 0.2.1). Наши отправители шлют ровно
+; String + Float - значит все обработчики здесь двухпараметровые.
+; Пострадали ВСЕ ModEvent-пути моста: нарушения, фазы сделок, просьбы,
+; поручения, двор, миска. Прямые вызовы (MPN_Actions) не задеты.
+
+; Нарушение: автоочередь наказания не ставилась, решение за нейросетью.
+Event OnMPNOffense(String strArg, Float numArg)
+    NotifyOffense(strArg, numArg as Int)
+EndEvent
+
+; Единая труба нарушения: событие в SkyrimNet + немедленная реакция владельца
+; (DirectNarration адресован владельцу - он обязан ответить и решить сам).
+; Вызывается из ModEvent-обработчика и напрямую из MCM-кнопки.
+Function NotifyOffense(String what, Int weight)
+    If !MPN_State.IsOn()
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return
+    EndIf
+    MPN_Events.SendOffenseEvent(what, weight, owner, PlayerRef)
+    SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has offended you: " + what + ". What you do about it is entirely your decision.", owner, PlayerRef)
+EndFunction
+
+; MCM: тест нарушения - та же труба, без ModEvent (диагностика кнопки).
+Function TestOffense()
+    RegisterBridgeEvents()
+    NotifyOffense("broken deal (test)", 3)
+    Debug.Notification("[Petplay AI] Offense event registered - close the MCM and watch the owner react.")
+EndFunction
+
+; Сделка завершилась (done), сломана (broken) и ждёт слова владельца, либо
+; закрылась сама по истечении окна ожидания (closed). strArg = "фаза|имя
+; сделки", numArg = слот.
+Event OnMPNDealPhase(String strArg, Float numArg)
+    If !aiActive
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return
+    EndIf
+    Int bar = StringUtil.Find(strArg, "|")
+    String phase = StringUtil.Substring(strArg, 0, bar)
+    String dealName = StringUtil.Substring(strArg, bar + 1)
+    If phase == "closed"
+        ; слово так и не прозвучало за 3 игровых часа - сделка закрылась сама
+        MPN_Events.SendDealEvent("closed", dealName, "", owner, PlayerRef)
+        Return
+    EndIf
+    If phase == "done"
+        MPN_Events.SendDealEvent("kept", dealName, "the pet finished the deal; the devices stay locked until the owner acknowledges it", owner, PlayerRef)
+    Else
+        MPN_Events.SendDealEvent("broken", dealName, "the pet failed the deal", owner, PlayerRef)
+    EndIf
+    ; нарратив владельцу - немедленно, если мир готов. Фаза могла наступить
+    ; во время быстрого перемещения или меню ожидания: реплика ушла бы «в
+    ; пустоту», а ModEvent из-за дедупликации в патче повторно не придёт.
+    ; Отложенный нарратив доставит тик снапшота, когда всё загрузится.
+    If NarrationReady(owner)
+        NarrateDealWord(phase, dealName, owner)
+    Else
+        wordDuePhase = phase
+        wordDueDeal = dealName
+    EndIf
+EndEvent
+
+; Мир готов к DirectNarration: владелец загружен, игрок не в меню.
+Bool Function NarrationReady(Actor owner)
+    Return owner.Is3DLoaded() && !Utility.IsInMenuMode()
+EndFunction
+
+; Реплика-требование решения по сделке (адресована владельцу).
+Function NarrateDealWord(String phase, String dealName, Actor owner)
+    If phase == "done"
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has kept their deal: " + dealName + ". The lock will not open until you acknowledge it.", owner, PlayerRef)
+    Else
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has broken their deal: " + dealName + ". What you do about it is entirely your decision.", owner, PlayerRef)
+    EndIf
+EndFunction
+
+; Питомец попросил через диалоговое меню мода: провести время (event),
+; задачу-сделку (deal) или поручение (quest). В AI-режиме это просто
+; реплика для нейросети.
+Event OnMPNPlayerAsk(String strArg, Float numArg)
+    If !aiActive
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return
+    EndIf
+    If strArg == "event"
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " quietly asks you to spend some time together.", owner, PlayerRef)
+    ElseIf strArg == "quest"
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " asks you for an errand. Whether to give one - and which - is your decision.", owner, PlayerRef)
+    Else
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " quietly asks you for a task.", owner, PlayerRef)
+    EndIf
+EndEvent
+
+; Поручение выдано и выполнено (патч pc_PetQuests). strArg = "фаза|текст".
+; Фаза "done": питомец справился - владелец сам решает, как отреагировать.
+Event OnMPNErrand(String strArg, Float numArg)
+    If !aiActive
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return
+    EndIf
+    Int bar = StringUtil.Find(strArg, "|")
+    String phase = StringUtil.Substring(strArg, 0, bar)
+    String details = StringUtil.Substring(strArg, bar + 1)
+    If phase != "done"
+        Return
+    EndIf
+    MPN_Events.SendErrandEvent("done", details, owner, PlayerRef)
+    If NarrationReady(owner)
+        SkyrimNetApi.DirectNarration("Your pet has returned: your errand (" + details + ") is done and waits for your word.", owner, PlayerRef)
+    EndIf
+EndEvent
+
+; Court-возможность от слота Ярла (patch ppc_customEvent09): регистрация,
+; коронация Crown Pet, или анонс "пора бы". strArg = "причина|холд";
+; "off|холд|код" - визит сорван (MPNFinishAbort): тихое событие, без наррации.
+Event OnMPNCourt(String strArg, Float numArg)
+    If !aiActive
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return
+    EndIf
+    Int bar = StringUtil.Find(strArg, "|")
+    String reason = StringUtil.Substring(strArg, 0, bar)
+    String holdName = StringUtil.Substring(strArg, bar + 1)
+    If reason == "off"
+        ; PETPLAY-AI (0.9.4): визит к двору сорван (MPNFinishAbort в слоте Ярла:
+        ; питомец ушёл с пути, встреча не началась, во дворце никого...).
+        ; Тихое персистентное событие - только факт, без готовых реплик
+        ; (паттерн миски/сторибоксов): оседает в истории игрока и рядом
+        ; стоящего владельца - он на поводке рядом и сам решает, как реагировать.
+        Int bar2 = StringUtil.Find(holdName, "|")
+        String code = ""
+        If bar2 >= 0
+            code = StringUtil.Substring(holdName, bar2 + 1)
+            holdName = StringUtil.Substring(holdName, 0, bar2)
+        EndIf
+        String why = "it came to nothing"
+        If code == "wandered"
+            why = PlayerRef.GetDisplayName() + " wandered off on the way"
+        ElseIf code == "nostart"
+            why = "it never got under way"
+        ElseIf code == "nojarl"
+            why = "there was no one at the court to hold the meeting"
+        ElseIf code == "stuck"
+            why = "it quietly fell through"
+        EndIf
+        SkyrimNetApi.RegisterPersistentEvent("The visit to the court of " + holdName + " fell through - " + why + ".", PlayerRef, None)
+    ElseIf reason == "registered"
+        ; PETPLAY-AI (0.11.0): регистрация завершена (ComeBack после
+        ; наблюдения). Досье обновляем СРАЗУ (обычно это делает тик 10 с,
+        ; но наррация нужна с новыми законами), и владелец в своей
+        ; следующей реплике рассказывает питомцу, что теперь ему нельзя
+        ; (решение пользователя: "владелец говорит питомцу о законах")
+        pc_DealsQuest dl = MPN_State.Deals()
+        If dl
+            PublishLaws(dl)
+        EndIf
+        SkyrimNetApi.DirectNarration("The register of " + holdName + " now names your pet. The law on your pet here: " + StorageUtil.GetStringValue(None, "MPN_LawsText", "") + " Make sure your pet hears from your own lips what is forbidden of a pet in " + holdName + " now.", owner, PlayerRef)
+    ElseIf reason == "crowned"
+        ; PETPLAY-AI (0.11.0): коронация завершена - объявить питомцу статус
+        SkyrimNetApi.DirectNarration("It is done: your pet is the Crown Pet of " + holdName + " - nothing a pet may do is a crime for them there. Let your pet hear their new standing from your lips.", owner, PlayerRef)
+    ElseIf reason == "crownpending"
+        MPN_Events.SendCrownIdea(holdName, owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("The Thane's seal of " + holdName + ", and your pet's name in its register - together they could make your pet the Crown's own. Take them to the court when you see fit (PetplayCourtVisit).", owner, PlayerRef)
+    ElseIf reason == "crown"
+        SkyrimNetApi.DirectNarration("You are in " + holdName + ", and the Crown Pet pledge is due: your Thane-pet should kneel at its court and rise as the Crown's own (PetplayCourtVisit).", owner, PlayerRef)
+    Else
+        SkyrimNetApi.DirectNarration("You've arrived in " + holdName + " with your pet, and they are not registered in its court yet. Whether to present them to the Jarl - now or at all - is your decision (PetplayCourtVisit).", owner, PlayerRef)
+    EndIf
+EndEvent
+
+; Реплика/шаг сцены (патчи pc_DealsQuest.TextTalk, ppc_customEvent09
+; SayLine/CrownSay): в AI-режиме текст-путь сцен идёт мимо ванильных боксов.
+; strArg = описание шага БЕЗ готовых фраз; при "|" - "наррация владельцу|факт
+; в ленту" (без "|" - только событие). numArg = класс голоса: 0 = реплика
+; владельца, 1 = чужая реплика (только событие), 2 = говорит сам whoArg
+; (запас на будущее). whoArg = актер-говорящий. ModEvent несёт S+F+Form,
+; обработчик строго 3-параметровый (урок 0.8.5).
+Event OnMPNSceneLine(String strArg, Float numArg, Form whoArg)
+    If !aiActive
+        Return
+    EndIf
+    String feed = strArg
+    String narr = ""
+    Int bar = StringUtil.Find(strArg, "|")
+    If bar >= 0
+        narr = StringUtil.Substring(strArg, 0, bar)
+        feed = StringUtil.Substring(strArg, bar + 1)
+    EndIf
+    ; факт шага оседает в историях игрока и всех рядом (зрители, лавочник,
+    ; стража) - живой синопсис сцены без единого ванильного бокса
+    SkyrimNetApi.RegisterPersistentEvent(feed, PlayerRef, None)
+    Int voice = numArg as Int
+    Actor owner = MPN_State.Owner()
+    If voice == 0 && narr != "" && owner
+        ; владелец говорит СВОЮ версию реплики: LLM получает суть шага и
+        ; произносит её своими словами (решение пользователя 12/07)
+        SkyrimNetApi.DirectNarration(narr, owner, PlayerRef)
+    ElseIf voice == 2 && narr != "" && whoArg
+        SkyrimNetApi.DirectNarration(narr, whoArg as Actor, PlayerRef)
+    EndIf
+EndEvent
+
+; Питомец поел из миски (патч pc_DealsQuest.EatPetBowl): в AI-режиме сторибокс
+; с репликами владельца молчит. Одно описание случившегося уходит ТИХИМ
+; персистентным событием от лица игрока (паттерн DDCI/Messagebox-слоя: событие
+; оседает в истории игрока и рядом стоящих). Вкладываем в него только факт -
+; никаких готовых реплик. Монетка 50/50: внутренняя мысль игрока
+; (TriggerPlayerThought генерирует её из контекста - свежее событие о миске
+; там уже лежит, мысль будет о ней) или устоявшийся факт владельцу
+; (DirectNarration с тем же описанием - реплику LLM сочиняет сам). Сбой
+; выбранной ветки - пробуем вторую, чтобы момент не прошёл незамеченным.
+Event OnMPNBowl(String strArg, Float numArg)
+    If !aiActive
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return
+    EndIf
+    String what = "got down on all fours and ate from their bowl like a pet"
+    If numArg > 0.0
+        what = what + " - right in the street, with passers-by watching"
+    EndIf
+    String text = MPN_State.PetName() + " " + what + "."
+    Int result = SkyrimNetApi.RegisterPersistentEvent(text, PlayerRef, None)
+    If result != 0
+        Debug.Trace("[Petplay AI] bowl event not registered (" + result + "): " + text)
+    EndIf
+    Bool wantThought = Utility.RandomInt(0, 1) == 0
+    Bool delivered = False
+    If wantThought
+        delivered = SkyrimNetApi.TriggerPlayerThought() == 0
+    ElseIf NarrationReady(owner)
+        delivered = SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " " + what + ".", owner, PlayerRef) == 0
+    EndIf
+    If !delivered
+        If wantThought && NarrationReady(owner)
+            ; мысль не вышла (фича выключена?) - слово за владельцем
+            SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " " + what + ".", owner, PlayerRef)
+        ElseIf !wantThought
+            ; реплике мешало открытое меню - пусть подумает игрок
+            SkyrimNetApi.TriggerPlayerThought()
+        EndIf
+    EndIf
+EndEvent
+
+; Сторибокс патченного Petplay (ModEvent "MPN_Story" из Box()/Story(): интро и
+; финал прогулки, выдача поручений, potty break, свадьба и т.п. - в них реплики
+; владельца, а в AI-режиме говорит только LLM). Текст уходит ТИХИМ персистентным
+; событием в историю от лица игрока (паттерн DDCI, без готовых реплик), и
+; персонаж игрока думает над ним мысль - владелец сознательно молчит: момент
+; либо прожит внутри, либо LLM сам вспомнит его из события. MCM-тогл "Show the
+; mod's story boxes" возвращает ванильные боксы - тогда патч событие не шлёт.
+Event OnMPNStory(String strArg, Float numArg)
+    If !aiActive
+        Return
+    EndIf
+    Int result = SkyrimNetApi.RegisterPersistentEvent(strArg, PlayerRef, None)
+    If result != 0
+        Debug.Trace("[Petplay AI] story event not registered (" + result + "): " + strArg)
+    EndIf
+    ; мысль игрока - не чаще раза в 15 секунд: сцены выдают боксы пачками
+    ; (одевание + выдача поручения за одну секунду), а каждая мысль -
+    ; отдельный запрос к LLM. События при этом пишутся все.
+    Float now = Utility.GetCurrentRealTime()
+    If now - lastStoryThoughtRT >= 15.0
+        lastStoryThoughtRT = now
+        SkyrimNetApi.TriggerPlayerThought()
+    EndIf
+EndEvent
+
+; ===========================================================================
+; Снапшот состояния для промптов (StorageUtil, ключи MPN_*)
+; ===========================================================================
+
+Event OnUpdate()
+    If !aiActive
+        UnregisterForUpdate()
+        Return
+    EndIf
+    PublishSnapshot()
+    MPN_MarkGuards()
+    MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): страховка каждый тик
+    CheckOwnerInitiative()
+    ; доставка позыва, вооружённого из MCM: кнопка нажимается в меню, а
+    ; DirectNarration дойдёт только когда мир снова "играет" - доставляет
+    ; первый же тик после закрытия меню (см. TestNudge)
+    If nudgePending
+        Actor no = MPN_State.Owner()
+        If !no
+            nudgePending = False
+        ElseIf NarrationReady(no) && !no.IsInCombat() && !PlayerRef.IsInCombat()
+            nudgePending = False
+            SendInitiativeNudge(no)
+        ElseIf Utility.GetCurrentRealTime() - nudgeArmedRT > 180.0
+            nudgePending = False     ; не зависаем: мир так и не стал готов
+        EndIf
+    EndIf
+    RegisterForSingleUpdate(10.0)
+EndEvent
+
+Function PublishSnapshot()
+    pc_DealsQuest d = MPN_State.Deals()
+    pc_Owner ow = MPN_State.OwnerQ()
+    If !d || !ow
+        Return
+    EndIf
+    ; пульс: регистрации ModEvent не переживают загрузку сейва -
+    ; перерегистрируем каждый тик (идемпотентно и дёшево)
+    RegisterBridgeEvents()
+    Actor owner = ow.Owner()
+
+    ; пометка владельца для промптов (ключ на самом актере)
+    If owner != markedOwner
+        If markedOwner
+            StorageUtil.UnSetIntValue(markedOwner, MPN_State.KeyIsOwner())
+        EndIf
+        If owner
+            StorageUtil.SetIntValue(owner, MPN_State.KeyIsOwner(), 1)
+        EndIf
+        markedOwner = owner
+    EndIf
+
+    ; доставка отложенного нарратива по сделке (фаза пришла во время
+    ; перемещения/меню); только если сделка всё ещё ждёт слова
+    If wordDueDeal != "" && owner && NarrationReady(owner)
+        If StringUtil.Find(d.MPN_DealsText(), wordDueDeal) >= 0
+            NarrateDealWord(wordDuePhase, wordDueDeal, owner)
+        EndIf
+        wordDuePhase = ""
+        wordDueDeal = ""
+    EndIf
+
+    ; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits", ключ
+    ; MPN_NoRepeat): последние N приказов владельца (записи истории
+    ; "kind|what|время") публикуются списком "MPN_Barred" ("kind|what").
+    ; Патч скрывает их из меню нейросети, действия честно отвергают.
+    ; N = 0: список пуст, владелец свободен. Публикуем ДО меню - чтобы
+    ; меню этого же тика уже видели барьер.
+    Int noRepeat = StorageUtil.GetIntValue(None, "MPN_NoRepeat", 0)
+    StorageUtil.StringListClear(None, "MPN_Barred")
+    If noRepeat > 0
+        Int hn = StorageUtil.StringListCount(None, "MPN_Hist")
+        Int startAt = hn - noRepeat
+        If startAt < 0
+            startAt = 0
+        EndIf
+        Int hi = startAt
+        While hi < hn
+            String he = StorageUtil.StringListGet(None, "MPN_Hist", hi)
+            Int hp1 = StringUtil.Find(he, "|")
+            Int hp2 = StringUtil.Find(he, "|", hp1 + 1)
+            If hp1 > 0 && hp2 > hp1
+                StorageUtil.StringListAdd(None, "MPN_Barred", StringUtil.Substring(he, 0, hp1) + "|" + StringUtil.Substring(he, hp1 + 1, hp2 - hp1 - 1))
+            EndIf
+            hi += 1
+        EndWhile
+    EndIf
+
+    ; связь, ранг, тон (bond - целым: papyrus_util в промптах читает Int)
+    StorageUtil.SetIntValue(None, "MPN_Bond", ow.Bond as Int)
+    StorageUtil.SetIntValue(None, "MPN_Rank", ow.Rank())
+    StorageUtil.SetStringValue(None, "MPN_RankName", ow.RankName(ow.Rank()))
+    StorageUtil.SetIntValue(None, "MPN_Tone", ow.Tone())
+    StorageUtil.SetStringValue(None, "MPN_ToneName", ow.ToneName(ow.Tone()))
+
+    ; класс локации для фильтров меню (0 - город/дом/обычный интерьер,
+    ; 1 - данж, 2 - wilderness). Публикуем ДО каталога - его читает ядро
+    ; (правила данжа и смысла в MPN_Blocks). В данжах и wilderness нет сцен и
+    ; поручений; тяжёлые сделки скрыты тоже.
+    Int locClass = 0
+    If MPN_InDungeon()
+        locClass = 1
+    ElseIf !PlayerRef.IsInInterior() && !d.InCityOrHome()
+        locClass = 2
+    EndIf
+    StorageUtil.SetIntValue(None, "MPN_LocClass", locClass)
+
+    ; МЕНЮ ВЛАДЕЛЬЦА: общий бюджет выборки. Слайдер "The owner sees at most"
+    ; (MPN_OfferCount) задаёт СУММАРНОЕ число позиций во всех трёх меню
+    ; вместе (сделки+сцены+поручения) - распределение по категориям
+    ; случайно: 5 может лечь как 5/0/0, 1/2/2 и т.д. Каталоги строят
+    ; источники (MPN_*Catalog), правила блока и статусы - MPN_Blocks (ниже).
+    Int offerN = StorageUtil.GetIntValue(None, "MPN_OfferCount", 12)
+    StorageUtil.SetStringValue(None, "MPN_Deals", d.MPN_DealsText())
+    StorageUtil.SetStringValue(None, "MPN_WhyNoDeal", d.MPN_WhyNoDealText())
+    ; PETPLAY-AI (0.14.0): КАТАЛОГ -> СТАТУСЫ -> ВЫБОРКА (ядро, MPN_Blocks).
+    ; Источники отдают КАТАЛОГ - строку "name|tags|code|text" по каждому
+    ; своему ивенту, включая блокнутый: сделки/сцены/поручения MP - через
+    ; фасады MPN_State (граница ядра), собственные сцены ядра - MPN_Scenes.
+    ; Ядро добавляет свои правила (off/failed/dungeon/sense), пишет статус
+    ; каждого ивента в список "MPN_Status" и выбирает скоуп только из
+    ; доступных. Блокнутый в скоуп не попадает и действием отказывает.
+    MPN_Blocks.Start()
+    MPN_Blocks.AddKind("d", MPN_State.MPDealCatalog())
+    MPN_Blocks.AddKind("e", MPN_State.MPEventCatalog())
+    MPN_Scenes scn = Self as MPN_Scenes
+    If scn
+        MPN_Blocks.AddKind("o", scn.SceneCatalog())
+    EndIf
+    MPN_Blocks.AddKind("r", MPN_State.MPErrandCatalog())
+    pc_PetQuests pq = MPN_State.PQ()
+    If pq
+        StorageUtil.SetStringValue(None, "MPN_ErrandText", pq.MPN_CurrentErrandText())
+    EndIf
+    ; court-материя текущего холда: незарегистрирован / пора коронации
+    ; (двор - тоже ивент каталога, kind "c", вне выборки). PETPLAY-AI
+    ; (0.14.1): блок двора стоит ДО PublishHistory (фильтр строки Lately
+    ; сверяется со строками статуса двора - они уже должны существовать);
+    ; на выборку, витрины и флаги это не влияет: двор не бывает "avail",
+    ; флаги читают scope+hidden, которые двор имеет сразу
+    ppc_customEvent09 j9 = d.JarlSlot()
+    String court = ""
+    String courtBlock = "place|there is no court here - this is decided inside the walls of a hold capital"
+    If j9
+        Int ch = j9.HoldHere()
+        If ch >= 0
+            If j9.CrownPending(ch)
+                court = "The Crown Pet pledge of " + j9.HoldName(ch) + " is due: your pet is its Thane and your registered pet - present them at its court to be crowned the Crown's own."
+                courtBlock = ""
+            ElseIf !j9.IsRegistered(ch)
+                court = "Your pet is not registered in " + j9.HoldName(ch) + " yet - a visit to its court would enter them in its register."
+                courtBlock = ""
+            Else
+                courtBlock = "busy|there is nothing to do at the court - your pet is registered there already"
+            EndIf
+        EndIf
+    EndIf
+    StorageUtil.SetStringValue(None, "MPN_CourtText", court)
+    ; PETPLAY-AI (0.14.0): без дела у двора PetplayCourtVisit владельцу
+    ; не показывается (кейс 12/07: визит к двору по памяти, хотя в этом
+    ; холде делать нечего)
+    String[] courtRows = Utility.CreateStringArray(1)
+    courtRows[0] = MPN_Blocks.Row("Court visit", "town", courtBlock, court)
+    MPN_Blocks.AddKind("c", courtRows, False)
+    ; PETPLAY-AI (0.14.0): флаги категорий для eligibilityRules действий
+    ; слоя: категория блокнута целиком - действие владелец не видит вовсе
+    StorageUtil.SetIntValue(None, "MPN_CanScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("e")))
+    StorageUtil.SetIntValue(None, "MPN_CanOwnScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("o")))
+    StorageUtil.SetIntValue(None, "MPN_CanErrand", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("r")))
+    StorageUtil.SetIntValue(None, "MPN_CourtOpen", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("c")))
+    ; прилипчивая выборка N из доступных (ключи "kind|name")
+    String[] sample = SampleSticky(MPN_Blocks.AvailKeys(), ReadSampleList("MPN_SampleAll"), offerN)
+    ; PETPLAY-AI (0.11.0): гарантия "хотя бы одна сцена" (решение
+    ; пользователя): среди сцен (плагина и ядра) есть только то, что МОЖЕТ
+    ; начаться здесь; если выборка не взяла ни одной - меняем одну позицию
+    ; на случайную сцену, чтобы у владельца всегда был вариант
+    String[] evKeys = MPN_Blocks.AvailKeys("eo")
+    If evKeys.Length > 0 && sample.Length > 0
+        Bool hasEv = False
+        Int gi = 0
+        While gi < sample.Length && !hasEv
+            hasEv = StringUtil.Find(sample[gi], "e|") == 0 || StringUtil.Find(sample[gi], "o|") == 0
+            gi += 1
+        EndWhile
+        If !hasEv
+            sample[Utility.RandomInt(0, sample.Length - 1)] = evKeys[Utility.RandomInt(0, evKeys.Length - 1)]
+        EndIf
+    EndIf
+    WriteSampleList("MPN_SampleAll", sample)
+    ; доступенные из выборки - "scope", остальные доступенные - "hidden"
+    MPN_Blocks.MarkScope(sample)
+    ; витрины промпта: только то, что в скоупе; total = всё доступное
+    StorageUtil.SetStringValue(None, "MPN_DealMenu", MPN_Blocks.Menu("d", "scope"))
+    StorageUtil.SetIntValue(None, "MPN_DealShown", MPN_Blocks.Count("d", "scope"))
+    StorageUtil.SetIntValue(None, "MPN_DealTotal", MPN_Blocks.Count("d", "scope") + MPN_Blocks.Count("d", "hidden"))
+    WriteSampleList("MPN_SampleDeals", MPN_Blocks.Lines("d", "scope"))
+    StorageUtil.SetStringValue(None, "MPN_EventMenu", MPN_Blocks.Menu("eo", "scope"))
+    StorageUtil.SetIntValue(None, "MPN_EventShown", MPN_Blocks.Count("eo", "scope"))
+    StorageUtil.SetIntValue(None, "MPN_EventTotal", MPN_Blocks.Count("eo", "scope") + MPN_Blocks.Count("eo", "hidden"))
+    WriteSampleList("MPN_SampleEvents", MPN_Blocks.Lines("eo", "scope"))
+    StorageUtil.SetStringValue(None, "MPN_ErrandMenu", MPN_Blocks.Menu("r", "scope"))
+    StorageUtil.SetIntValue(None, "MPN_ErrandShown", MPN_Blocks.Count("r", "scope"))
+    StorageUtil.SetIntValue(None, "MPN_ErrandTotal", MPN_Blocks.Count("r", "scope") + MPN_Blocks.Count("r", "hidden"))
+    WriteSampleList("MPN_SampleErrands", MPN_Blocks.Lines("r", "scope"))
+
+    ; висящее нарушение (пока нейросеть не решила)
+    Int pending = ow.Debt
+    If d.PunishPending
+        pending = 1
+    EndIf
+    StorageUtil.SetIntValue(None, "MPN_OffensePending", pending)
+    StorageUtil.SetStringValue(None, "MPN_LastOffense", StorageUtil.GetStringValue(None, "pc_lastOffense", ""))
+
+    ; состояние питомца
+    StorageUtil.SetIntValue(None, "MPN_PetArousal", d.PetArousal())
+    StorageUtil.SetStringValue(None, "MPN_WeightStatus", d.WeightStatus())
+    StorageUtil.SetStringValue(None, "MPN_ArousalStatus", d.ArousalStatus())
+    ; пора ли слово владельцу о весе/возбуждении (1 = пора; решает нейросеть)
+    Int moodDue = 0
+    If StringUtil.Find(d.WeightStatus(), "talk due") >= 0 || StringUtil.Find(d.ArousalStatus(), "talk due") >= 0
+        moodDue = 1
+    EndIf
+    StorageUtil.SetIntValue(None, "MPN_MoodDue", moodDue)
+
+    ; события Petplay (в AI-режиме случайные отключены; статус на всякий случай)
+    pp_eventManager em = MPN_State.Em()
+    If em
+        StorageUtil.SetIntValue(None, "MPN_EventRunning", em.eventRunning as Int)
+        StorageUtil.SetStringValue(None, "MPN_EventName", d.RunningEventName())
+    EndIf
+
+    ; законы холда: досье для промпта стражи (только текущий холд)
+    PublishLaws(d)
+
+    ; история активностей владельца (для промпта и позыва: "что было
+    ; недавно" - основа для разнообразия; с 0.14.1 блокнутое из неё
+    ; отфильтровано, см. PublishHistory)
+    PublishHistory()
+EndFunction
+
+; История недавних активностей: "the 'Walkies' scene (3 h ago), then the
+; 'Gag' deal (1 h ago)". Пишут её NoteActivity в MPN_Actions (сделки, сцены,
+; поручения); записи старше двух суток подрезаются. Пустая строка = истории нет.
+; PETPLAY-AI (0.14.1): записи, чей ивент сейчас БЛОКНУТ, в строку не
+; попадают (принцип пользователя: блокнутое нигде не показывается) - строка
+; пустеет, и секция "Lately" в 0350 исчезает вовсе. Сам список истории
+; "MPN_Hist" не трогается: окно повторов (MPN_Barred) строится из него,
+; как прежде.
+Function PublishHistory()
+    Float now = Utility.GetCurrentGameTime()
+    ; подрезаем устаревшие записи (старше 48 игровых часов) с головы списка
+    Bool pruning = True
+    While pruning && StorageUtil.StringListCount(None, "MPN_Hist") > 0
+        Float at = HistAt(StorageUtil.StringListGet(None, "MPN_Hist", 0))
+        If at > 0.0 && (now - at) * 24.0 > 48.0
+            StorageUtil.StringListRemoveAt(None, "MPN_Hist", 0)
+        Else
+            pruning = False
+        EndIf
+    EndWhile
+    ; собираем текст: от старых к новым, до 5 записей
+    Int n = StorageUtil.StringListCount(None, "MPN_Hist")
+    String t = ""
+    Int shown = 0
+    Int i = n - 1
+    While i >= 0 && shown < 5
+        String e = StorageUtil.StringListGet(None, "MPN_Hist", i)
+        Int p1 = StringUtil.Find(e, "|")
+        Int p2 = StringUtil.Find(e, "|", p1 + 1)
+        If p1 > 0 && p2 > p1
+            String kind = StringUtil.Substring(e, 0, p1)
+            String what = StringUtil.Substring(e, p1 + 1, p2 - p1 - 1)
+            ; PETPLAY-AI (0.14.1): принцип пользователя - блокнутое нигде не
+            ; показывается: запись, чей ивент сейчас блокнут (окно повторов,
+            ; занятый слот, не то место, фейл, выключено), в строку не
+            ; попадает. Ивента нет в текущем каталоге (нет строки статуса -
+            ; блок не подтверждён) - запись остаётся: исторический факт, не
+            ; предложение. Визит к двору записан в историю сценой "Meeting
+            ; with the Jarl", в статусе он - kind "c" под именем "Court
+            ; visit" - сверяемся по нему.
+            Bool skip = False
+            If kind == "deal"
+                skip = MPN_Blocks.StatusBlocked("d", what)
+            ElseIf kind == "event"
+                If what == "Meeting with the Jarl"
+                    skip = MPN_Blocks.StatusBlocked("c", "Court visit")
+                Else
+                    skip = MPN_Blocks.StatusBlocked("eo", what)
+                EndIf
+            Else
+                skip = MPN_Blocks.StatusBlocked("r", what)
+            EndIf
+            If !skip
+                Int tl = StringUtil.GetLength(e) - p2 - 1
+                Float at = (StringUtil.Substring(e, p2 + 1, tl)) as Float
+                String one = ""
+                If kind == "deal"
+                    one = "the '" + what + "' deal"
+                ElseIf kind == "event"
+                    one = "the '" + what + "' scene"
+                Else
+                    one = "a " + what + " errand"
+                EndIf
+                Int hAgo = ((now - at) * 24.0) as Int
+                If hAgo < 1
+                    one = one + " (just now)"
+                Else
+                    one = one + " (" + hAgo + " h ago)"
+                EndIf
+                If t != ""
+                    t = one + ", then " + t
+                Else
+                    t = one
+                EndIf
+                shown += 1
+            EndIf
+        EndIf
+        i -= 1
+    EndWhile
+    StorageUtil.SetStringValue(None, "MPN_HistoryText", t)
+EndFunction
+
+; Время записи истории (третий элемент "kind|what|time"). 0.0 = не разобрано.
+Float Function HistAt(String e)
+    Int p1 = StringUtil.Find(e, "|")
+    Int p2 = StringUtil.Find(e, "|", p1 + 1)
+    If p1 <= 0 || p2 <= p1
+        Return 0.0
+    EndIf
+    Return (StringUtil.Substring(e, p2 + 1, StringUtil.GetLength(e) - p2 - 1)) as Float
+EndFunction
+
+; ===========================================================================
+; Выборка меню для промпта ("x из y"): мост показывает владельцу не весь
+; пул, а случайную выборку до N позиций (N = MCM "Owner Limits",
+; MPN_OfferCount). Выборка "прилипчивая": пока прошлые строки всё ещё
+; валидны, она не тасуется заново - список в промпте не мерцает посреди
+; разговора. Любое изменение пула (сделка встала в слот, слот освободился,
+; сменился фильтр локации, сдвинулся слайдер) - новая выборка.
+; ===========================================================================
+
+; Пул + прошлая выборка + N -> до N случайных строк пула. Если прошлая
+; выборка всё ещё валидна (размер совпал, каждая строка есть в пуле) -
+; возвращаем её без изменений.
+String[] Function SampleSticky(String[] pool, String[] prev, Int n)
+    Int take = pool.Length
+    If n > 0 && n < take
+        take = n
+    EndIf
+    If prev.Length == take && take > 0
+        Bool ok = True
+        Int i = 0
+        While i < take && ok
+            If pool.Find(prev[i]) < 0
+                ok = False
+            EndIf
+            i += 1
+        EndWhile
+        If ok
+            Return prev
+        EndIf
+    EndIf
+    ; частичный тас Фишера-Йетса: первые take строк случайны
+    Int j = 0
+    Int i = 0
+    While i < take
+        j = Utility.RandomInt(i, pool.Length - 1)
+        String tmp = pool[i]
+        pool[i] = pool[j]
+        pool[j] = tmp
+        i += 1
+    EndWhile
+    Return Utility.ResizeStringArray(pool, take)
+EndFunction
+
+String[] Function ReadSampleList(String key)
+    Int n = StorageUtil.StringListCount(None, key)
+    String[] a = Utility.CreateStringArray(n)
+    Int i = 0
+    While i < n
+        a[i] = StorageUtil.StringListGet(None, key, i)
+        i += 1
+    EndWhile
+    Return a
+EndFunction
+
+Function WriteSampleList(String key, String[] a)
+    StorageUtil.StringListClear(None, key)
+    Int i = 0
+    While i < a.Length
+        StorageUtil.StringListAdd(None, key, a[i])
+        i += 1
+    EndWhile
+EndFunction
+
+; Дебаг-кнопка MCM («What the Owner Sees» → Redraw): принудительная
+; перегенерация выборки. Прилипчивость живёт в списке MPN_SampleAll -
+; чистим его и пересобираем снапшот: SampleSticky увидит пустую прошлую
+; выборку и бросит кубики заново по текущим пулам (локация, барьер
+; повторов, слайдер - как есть). Владельцу о перегенерации не сообщаем:
+; это те же данные, следующий промпт просто покажет новую витрину.
+Function MPN_Resample()
+    StorageUtil.StringListClear(None, "MPN_SampleAll")
+    PublishSnapshot()
+EndFunction
+
+; PETPLAY-AI (0.14.0): пересобрать статусы и скоуп сейчас, не дожидаясь
+; тика (кнопка MCM "Re-enable failed scenes") - тот же тик делает это каждые
+; 10 секунд, меню хочет видеть результат сразу.
+Function MPN_RefreshStatus()
+    PublishSnapshot()
+EndFunction
+
+; Досье законов для стражи: класс игрока в текущем холде и действующие
+; запреты (bounty > 0). Пустая строка = вне столиц (законов нет).
+; Механику (crime gold, арест) это не трогает - только информация для LLM.
+Function PublishLaws(pc_DealsQuest d)
+    StorageUtil.SetStringValue(None, "MPN_LawsText", "")
+    StorageUtil.SetStringValue(None, "MPN_LawsNow", "outside the hold capitals")
+    ppc_customEvent09 j = d.JarlSlot()
+    If !j
+        Return
+    EndIf
+    Int h = j.HoldHere()
+    If h < 0
+        Return
+    EndIf
+    StorageUtil.SetStringValue(None, "MPN_LawsNow", j.HoldName(h) + ": " + j.ClassName(h))
+    String pet = MPN_State.PetName()
+    String town = j.HoldName(h)
+    If j.IsCrownPet(h)
+        StorageUtil.SetStringValue(None, "MPN_LawsText", pet + " is the Crown Pet of " + town + ": whatever a pet may do, nothing is a crime for them here.")
+        Return
+    EndIf
+    Bool isPet = j.IsPetIn(h)
+    d.SetupLaws()      ; массивы наград могли ещё не инициализироваться
+    String laws = ""
+    Int c = 0
+    While c < 7
+        Int b = d.PersonBounty[c]
+        If isPet
+            b = d.PetBounty[c]
+        EndIf
+        If b > 0
+            If laws != ""
+                laws = laws + ", "
+            EndIf
+            laws = laws + d.CrimeName(c, isPet)
+        EndIf
+        c += 1
+    EndWhile
+    ; PNO-закон (Laws page показывает его только при установленном Private Needs)
+    If pc_PNO.Installed()
+        Int bPee = d.PeeBountyPerson
+        If isPet
+            bPee = d.PeeBountyPet
+        EndIf
+        If bPee > 0
+            If laws != ""
+                laws = laws + ", "
+            EndIf
+            laws = laws + "Relieving yourself in public"
+        EndIf
+    EndIf
+    String t = pet + " is a registered pet of " + town + "."
+    If !isPet
+        ; PETPLAY-AI (0.10.1): "Person" - НЕ пожалованный статус с полными
+        ; правами, а отсутствие записи в реестре (класс по умолчанию для
+        ; всех незарегистрированных). LLM владельца читала его как "у
+        ; питомца тут права, цеплять нельзя" (кейс 12/07: "you're a person
+        ; of Markarth - no register, no chains") - подаём как "ещё не в
+        ; реестре": свободы питомца НЕ действуют, пока не представишь двор.
+        ; Текст нейтрален: то же досье читает стража (0355).
+        t = pet + " is not entered in the court's register of " + town + " - there they count as a Person, not a pet: none of a pet's freedoms apply to them until they are presented at court and registered."
+    EndIf
+    If laws == ""
+        If isPet
+            t = t + " No petplay laws apply to them here."
+        Else
+            t = t + " No petplay laws bind them here either."
+        EndIf
+    ElseIf isPet
+        t = t + " Forbidden for a pet in " + town + ": " + laws + "."
+    Else
+        t = t + " Like anyone unregistered, they are forbidden in " + town + ": " + laws + "."
+    EndIf
+    StorageUtil.SetStringValue(None, "MPN_LawsText", t)
+EndFunction
+
+; ===========================================================================
+; Инициатива владельца (MCM: "позыв" раз в N игровых часов, 0 = выкл)
+;
+; LLM владельца думает только в момент разговора; в AI-режиме случайные
+; офферы замолкают, и без подталкивания владелец ничего не "захочет" сам.
+; Раз в заданный интервал мост посылает владельцу DirectNarration-позыв:
+; он обязан отреагировать - и сам решает, что делать (сделка, сцена, слова
+; или ничего). Таймер сбрасывается и любым действием владельца (MPN_Actions
+; пишет MPN_LastOwnerAct), чтобы не дёргать его сразу после решения.
+; ===========================================================================
+
+; Данж ли вокруг игрока: интерьер с ванильным ключевиком LocTypeDungeon
+; (пещеры, руины, шахты, форты). Wilderness и внешние зоны - не данж; у
+; интерьера без локации (редкость) - консервативный ответ "не данж".
+Bool Function MPN_InDungeon()
+    Cell c = PlayerRef.GetParentCell()
+    If !c || !c.IsInterior()
+        Return False
+    EndIf
+    Keyword kwD = MPN_State.DungeonKW()
+    Location loc = PlayerRef.GetCurrentLocation()
+    Return kwD != None && loc != None && loc.HasKeyword(kwD)
+EndFunction
+
+Function CheckOwnerInitiative()
+    If !aiActive
+        Return
+    EndIf
+    Float hours = StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0)
+    If hours <= 0.0
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner || !NarrationReady(owner)
+        Return
+    EndIf
+    If owner.IsInCombat() || PlayerRef.IsInCombat() || owner.IsInDialogueWithPlayer()
+        Return
+    EndIf
+    ; MCM: тишина в данжах - позыв не приходит в подземельях (интерьер с
+    ; ванильным ключевиком LocTypeDungeon; wilderness и прочие места не
+    ; считаются данжем) и первые две минуты реального времени после выхода
+    If StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) == 1
+        If MPN_InDungeon()
+            dungeonSeen = True
+            Return
+        ElseIf dungeonSeen
+            dungeonSeen = False
+            dungeonLeftRT = Utility.GetCurrentRealTime()
+        EndIf
+        If dungeonLeftRT > 0.0 && Utility.GetCurrentRealTime() - dungeonLeftRT < 120.0
+            Return
+        EndIf
+    EndIf
+    Float now = Utility.GetCurrentGameTime()
+    Float last = StorageUtil.GetFloatValue(None, "MPN_LastOwnerAct", -1.0)
+    If last > 0.0 && now - last < hours / 24.0
+        Return
+    EndIf
+    pc_DealsQuest d = MPN_State.Deals()
+    pp_eventManager em = MPN_State.Em()
+    If !d || !em
+        Return
+    EndIf
+    ; сцена идёт / нарушение или слово по сделке ждут - там свои механизмы,
+    ; позыв не нужен
+    If em.eventRunning
+        Return
+    EndIf
+    If StorageUtil.GetIntValue(None, "MPN_OffensePending", 0) > 0
+        Return
+    EndIf
+    If StringUtil.Find(d.MPN_DealsText(), "awaiting your word") >= 0
+        Return
+    EndIf
+    If !em.isSpouseNearby()
+        Return
+    EndIf
+    ; предложить нечего - не дёргаем (сделки, события или поручения)
+    If StorageUtil.GetStringValue(None, "MPN_DealMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_EventMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_ErrandMenu", "") == ""
+        Return
+    EndIf
+    SendInitiativeNudge(owner)
+EndFunction
+
+; Сам "позыв": адресован владельцу, стилизован под его собственные мысли -
+; решение (что именно делать - или ничего) остаётся за персонажем.
+Function SendInitiativeNudge(Actor owner)
+    StorageUtil.SetFloatValue(None, "MPN_LastOwnerAct", Utility.GetCurrentGameTime())
+    String pet = MPN_State.PetName()
+    Int v = Utility.RandomInt(0, 2)
+    String text = ""
+    If v == 0
+        text = "Your eyes wander to " + pet + ". It has been quiet between you two for a while now. If you want something from your pet - a deal, an errand, a scene, a rule of yours - this is the moment to decide it and say so."
+    ElseIf v == 1
+        text = "You catch yourself watching " + pet + " again. An owner's mind wanders to ideas: something to keep the pet busy, a little scene, a new deal or an errand to run. You are the one who decides here - so decide, and speak."
+    Else
+        text = pet + " is right there, attentive, waiting on your mood as a good pet should. It is your place to give your pet something to do or think about - whatever fits you right now."
+    EndIf
+    ; Разнообразие решает настройка игрока ("Owner Limits" в MCM): барьер
+    ; повторов механический - запрещённое в меню владельца просто не
+    ; попадает, поэтому позыв чистый: мысль о желании, без свалки истории.
+    SkyrimNetApi.DirectNarration(text, owner, PlayerRef)
+EndFunction
+
+; MCM (debug): подтолкнуть владельца прямо сейчас, не дожидаясь интервала.
+; MCM - это меню: произнести позыв (DirectNarration) из меню нельзя, поэтому
+; кнопка не отправляет, а ВООРУЖАЕТ позыв - его доставит первый тик моста
+; после закрытия меню (см. OnUpdate). 0.6.6 и раньше кнопка отказывала
+; "the owner is not around" прямо из открытого MCM - владелец был рядом.
+Function TestNudge()
+    If !aiActive
+        Debug.Notification("[Petplay AI] AI mode is off.")
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Debug.Notification("[Petplay AI] You have no owner right now.")
+        Return
+    EndIf
+    If NarrationReady(owner) && !owner.IsInCombat() && !PlayerRef.IsInCombat()
+        SendInitiativeNudge(owner)
+        Debug.Notification("[Petplay AI] Urge sent - watch the owner.")
+        Return
+    EndIf
+    nudgePending = True
+    nudgeArmedRT = Utility.GetCurrentRealTime()
+    Debug.Notification("[Petplay AI] Urge armed - it will arrive once you close this menu.")
+EndFunction
+
+; Почему позыв не приходит прямо сейчас ("" = пора, ждём только доставки).
+; Зеркалит шлюзы CheckOwnerInitiative В ТОМ ЖЕ ПОРЯДКЕ, но без мутаций
+; (dungeonSeen ведёт сам чекер). Меняем шлюзы - меняем и здесь.
+; fromMenu = вызов из MCM: открытое меню (сам MCM) не считаем блокером.
+String Function WhyNoUrge(Bool fromMenu)
+    If !aiActive
+        Return "AI mode is off"
+    EndIf
+    Float hours = StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0)
+    If hours <= 0.0
+        Return "off (the owner only ever reacts)"
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If !owner
+        Return "no owner right now"
+    EndIf
+    If !owner.Is3DLoaded()
+        Return "the owner is not here"
+    EndIf
+    If !fromMenu && Utility.IsInMenuMode()
+        Return "a menu is open"
+    EndIf
+    If owner.IsInCombat() || PlayerRef.IsInCombat() || owner.IsInDialogueWithPlayer()
+        Return "combat, or you two are talking"
+    EndIf
+    If StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) == 1
+        If MPN_InDungeon()
+            Return "quiet in dungeons"
+        ElseIf dungeonLeftRT > 0.0 && Utility.GetCurrentRealTime() - dungeonLeftRT < 120.0
+            Return "just left a dungeon (short pause)"
+        EndIf
+    EndIf
+    Float now = Utility.GetCurrentGameTime()
+    Float last = StorageUtil.GetFloatValue(None, "MPN_LastOwnerAct", -1.0)
+    If last > 0.0 && now - last < hours / 24.0
+        Float h = (hours / 24.0 - (now - last)) * 24.0
+        Return "in ~" + (Math.Ceiling(h) as String) + " h"
+    EndIf
+    pc_DealsQuest d = MPN_State.Deals()
+    pp_eventManager em = MPN_State.Em()
+    If !d || !em
+        Return "Petplay is not ready"
+    EndIf
+    If em.eventRunning
+        Return "a scene is running"
+    EndIf
+    If StorageUtil.GetIntValue(None, "MPN_OffensePending", 0) > 0
+        Return "an offense awaits the owner's decision"
+    EndIf
+    If StringUtil.Find(d.MPN_DealsText(), "awaiting your word") >= 0
+        Return "a kept deal awaits the owner's word"
+    EndIf
+    If !em.isSpouseNearby()
+        Return "the owner is too far away"
+    EndIf
+    If StorageUtil.GetStringValue(None, "MPN_DealMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_EventMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_ErrandMenu", "") == ""
+        Return "nothing to offer right now"
+    EndIf
+    Return ""
+EndFunction

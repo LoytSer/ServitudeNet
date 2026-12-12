@@ -1,0 +1,14 @@
+{
+  "modId": "PetplayAIPanel",
+  "name": "Mothra's Petplay AI",
+  "version": "0.15.1",
+  "minHost": "1.3.0",
+  "views": {
+    "mpn_panel": {
+      "path": "views/mpn_panel/index.html",
+      "layer": "popup",
+      "fullscreen": true,
+      "startVisible": false
+    }
+  }
+}

@@ -1,0 +1,37 @@
+name: PetplayEndDeal
+description: >-
+  End one of {{ player.name }}'s running deals by your own decision: the
+  devices come off, nothing is held against the pet. Not the verdict for a
+  violated deal (PetplayBreakDeal), not the acknowledgement of a kept one
+  (PetplayCompleteDeal).
+
+questEditorId: MPN_Quest
+scriptName: MPN_Actions
+executionFunctionName: EndDeal
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: dealName
+    description: "Exact name of the running deal to end, e.g. 'Naked in town'."
+  - type: dynamic
+    name: reason
+    description: "Short reason in your own words, e.g. 'the road ahead is no place for it'."
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} ended the deal '{{ dealName }}' ({{ reason }})."
+isShortLived: false
+enabled: true
+defaultPriority: 5

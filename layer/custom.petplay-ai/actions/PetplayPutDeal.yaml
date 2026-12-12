@@ -1,0 +1,33 @@
+name: PetplayPutDeal
+description: >-
+  Put a standing deal on {{ player.name }}: the exact name from your deal list.
+  The action is silent - it locks the device or starts the task; the words of
+  your reply say what it is.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Actions
+executionFunctionName: OfferDeal
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: dealName
+    description: "Exact deal name from your deal list, e.g. 'Gag' or 'Naked in town'."
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} put the deal '{{ dealName }}' on {{ player.name }}."
+isShortLived: false
+enabled: true
+defaultPriority: 5

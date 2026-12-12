@@ -1,0 +1,35 @@
+name: PetplayAdjustBond
+description: >-
+  Judge {{ player.name }} quietly: the bond shifts a little and the reason is
+  remembered. At most once every few hours.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Actions
+executionFunctionName: AdjustBond
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: change
+    description: "Bond change: +1 to +5 for praise, -1 to -5 for displeasure."
+  - type: dynamic
+    name: reason
+    description: "Short reason in a few words, e.g. 'perfect manners at the Jarl's court'."
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} judged {{ player.name }} ({{ change }}): {{ reason }}."
+isShortLived: true
+enabled: true
+defaultPriority: 5

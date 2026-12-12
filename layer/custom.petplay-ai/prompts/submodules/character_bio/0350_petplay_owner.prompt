@@ -1,0 +1,82 @@
+{% if render_mode == "full" or render_mode == "thoughts" or render_mode == "transform" %}
+{% if actorUUID != player.UUID %}
+{% set isOwner = papyrus_util("GetIntValue", actorUUID, "MPN_IsOwner", 0) %}
+{% if isOwner == 1 %}
+{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}
+{% if aiOn == 1 %}
+{#
+  Mothra's Petplay AI: состояние питомца для владельца. Всё читается напрямую из
+  StorageUtil (ключи публикует MPN_Bridge каждые 10 секунд), поэтому всегда актуально.
+#}
+### Your Pet
+- Bond with you: {{ papyrus_util("GetIntValue", "none", "MPN_Bond", 0) }} / 100 ({{ papyrus_util("GetStringValue", "none", "MPN_RankName", "") }}).
+{% set hist = papyrus_util("GetStringValue", "none", "MPN_HistoryText", "") %}
+{% if length(hist) > 0 %}
+- Lately with your pet: {{ hist }}.
+{% endif %}
+{% set deals = papyrus_util("GetStringValue", "none", "MPN_Deals", "") %}
+{% if length(deals) > 0 %}
+- Deals on your pet right now: {{ deals }}.
+{% else %}
+- No deals on your pet right now.
+{% endif %}
+{% set pending = papyrus_util("GetIntValue", "none", "MPN_OffensePending", 0) %}
+{% if pending > 0 %}
+- PENDING OFFENSE: "{{ papyrus_util("GetStringValue", "none", "MPN_LastOffense", "") }}" is waiting for YOUR decision - punish, forgive, or shrug it off. Nothing happens until you decide.
+{% endif %}
+{% set why = papyrus_util("GetStringValue", "none", "MPN_WhyNoDeal", "") %}
+{% if length(why) == 0 %}
+{% set menu = papyrus_util("GetStringValue", "none", "MPN_DealMenu", "") %}
+{% if length(menu) > 0 %}
+{% set shown = papyrus_util("GetIntValue", "none", "MPN_DealShown", 0) %}
+{% set total = papyrus_util("GetIntValue", "none", "MPN_DealTotal", 0) %}
+
+#### Deals you can offer right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
+{{ menu }}
+{% endif %}
+{% else %}
+
+- (A new deal is not possible right now: {{ why }}.)
+{% endif %}
+{% set errand = papyrus_util("GetStringValue", "none", "MPN_ErrandText", "") %}
+{% if length(errand) > 0 %}
+- Your pet is currently on your errand: {{ errand }}.
+{% endif %}
+{% set errandMenu = papyrus_util("GetStringValue", "none", "MPN_ErrandMenu", "") %}
+{% if length(errandMenu) > 0 %}
+{% set shown = papyrus_util("GetIntValue", "none", "MPN_ErrandShown", 0) %}
+{% set total = papyrus_util("GetIntValue", "none", "MPN_ErrandTotal", 0) %}
+
+#### Errands you can send your pet on{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
+{{ errandMenu }}
+{% endif %}
+{% set court = papyrus_util("GetStringValue", "none", "MPN_CourtText", "") %}
+{% if length(court) > 0 %}
+
+#### A court matter in this hold
+{{ court }}
+{% endif %}
+{% set petLaws = papyrus_util("GetStringValue", "none", "MPN_LawsText", "") %}
+{% if length(petLaws) > 0 %}
+- The law on your pet here: {{ petLaws }}
+{% endif %}
+{% set eventMenu = papyrus_util("GetStringValue", "none", "MPN_EventMenu", "") %}
+{% if length(eventMenu) > 0 %}
+{% set shown = papyrus_util("GetIntValue", "none", "MPN_EventShown", 0) %}
+{% set total = papyrus_util("GetIntValue", "none", "MPN_EventTotal", 0) %}
+
+#### Events you can start right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
+{{ eventMenu }}
+{% endif %}
+{% set arousal = papyrus_util("GetIntValue", "none", "MPN_PetArousal", 0) %}
+{% if arousal >= 60 or arousal <= 15 %}
+- Your pet's arousal is {{ arousal }}/100 - you decide whether anything comes of it.
+{% endif %}
+{% set moodDue = papyrus_util("GetIntValue", "none", "MPN_MoodDue", 0) %}
+{% if moodDue == 1 %}
+- Your pet's body or mood wants your attention ({{ papyrus_util("GetStringValue", "none", "MPN_WeightStatus", "") }} / arousal {{ arousal }}) - it is your call what to do about it.
+{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}

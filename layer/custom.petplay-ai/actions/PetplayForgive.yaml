@@ -1,0 +1,28 @@
+name: PetplayForgive
+description: >-
+  Let a pending offense go without punishment - cleared entirely.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Actions
+executionFunctionName: ForgiveOffense
+
+parameterMapping:
+  - type: speaker
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} forgave {{ player.name }}."
+isShortLived: true
+enabled: true
+defaultPriority: 5

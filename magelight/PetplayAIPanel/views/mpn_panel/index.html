@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mothra's Petplay AI - Events panel</title>
+<!--
+  The events panel of Mothra's Petplay AI on Magelight UI.
+  The mod's MPN_UI script shows the view and then feeds it record by record: window.mpnBegin(), window.mpnCore(rec),
+  window.mpnSeen(rec), window.mpnRows(rec) and window.mpnEnd(count) - plain text, no JSON. The buttons answer through
+  window.mpnCmd(json), which the script registered as a listener. The page holds no game logic: the mod sends
+  every event with its state and colour class already decided, the page only draws and reports clicks.
+  Fonts are the ones Windows ships, so nothing is bundled.
+  Ultralight paints no native sliders, checkboxes or selects: everything is a button.
+-->
+<style>
+  :root {
+    --bg: #2a2019;
+    --bg2: #342820;
+    --well: #3f3126;
+    --line: #55412f;
+    --edge: #6b523b;
+    --ink: #ecdcc4;
+    --ink-strong: #f7ecd9;
+    --ink-soft: #bda88c;
+    --ink-faint: #97826a;
+    --accent: #e0862e;
+    --accent-hi: #f29c46;
+    --on-accent: #2a1a0c;
+    --ok: #7fb55c;
+    --warn: #d9b23c;
+    --bad: #c85a4c;
+    --dim: #8a7a6a;
+    --serif: "Sitka Text", Cambria, "Palatino Linotype", Georgia, serif;
+    --sans: "Segoe UI", system-ui, sans-serif;
+  }
+  html { font-size: 17px; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: rgba(14, 9, 5, 0.62);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--sans); color: var(--ink);
+  }
+  /* Shown while the view is up but the mod has not sent the panel its data yet. */
+  .boot {
+    display: none; box-sizing: border-box; width: 480px; max-width: calc(100vw - 48px);
+    padding: 22px 26px 20px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6);
+  }
+  .boot.on { display: block; }
+  .boot-title { font-family: var(--serif); font-size: 1.3em; color: var(--ink-strong); margin-bottom: 0.4em; }
+  .boot-text { color: var(--ink-soft); line-height: 1.45; margin: 0 0 0.8em; }
+  .boot-wait { color: var(--warn); line-height: 1.45; margin: 0 0 0.8em; }
+
+  /* The window: a transparent fullscreen view, the panel itself is drawn here and sized in screen units. */
+  #panel {
+    display: none; flex-direction: column; box-sizing: border-box;
+    width: 76vw; min-width: 780px; max-width: 1780px; height: 84vh; min-height: 480px;
+    background: var(--bg); border: 1px solid var(--edge); border-radius: 6px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6); overflow: hidden;
+  }
+  #panel.on { display: flex; }
+
+  .top {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--bg2);
+  }
+  .title { font-family: var(--serif); font-size: 1.3em; color: var(--ink-strong); }
+  .title span { color: var(--ink-soft); font-family: var(--sans); font-size: 0.62em; margin-left: 0.8em; }
+  .tools { display: flex; gap: 8px; }
+
+  .body { flex: 1 1 auto; display: flex; min-height: 0; }
+  .tabs {
+    flex: 0 0 19%; display: flex; flex-direction: column; gap: 8px;
+    padding: 14px 10px; border-right: 1px solid var(--line); background: var(--bg2);
+  }
+  .main { flex: 1 1 auto; overflow-y: auto; padding: 16px 20px 24px; }
+
+  button {
+    font-family: var(--sans); font-size: 0.88em; cursor: pointer;
+    background: var(--well); color: var(--ink); border: 1px solid var(--edge); border-radius: 3px;
+    padding: 0 14px; height: 2.3em; white-space: nowrap;
+  }
+  button:hover { border-color: var(--accent); color: var(--ink-strong); }
+  button:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button:disabled { opacity: 0.45; cursor: default; border-color: var(--edge); color: var(--ink); }
+  button.on, button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.on:hover, button.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--on-accent); }
+  button.tool { background: transparent; }
+  button.tab { text-align: left; height: 2.7em; padding: 0 14px; background: transparent; border: 1px solid transparent; font-size: 1em; }
+  button.tab:hover { border-color: var(--edge); }
+  button.back { margin-bottom: 12px; }
+
+  h2 { font-family: var(--serif); font-size: 1.55em; font-weight: 400; margin: 0 0 0.35em; color: var(--ink-strong); }
+  h3 {
+    font-size: 0.76em; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--accent); margin: 1.4em 0 0.6em;
+  }
+  p { margin: 0; }
+  .note { color: var(--ink-soft); line-height: 1.45; margin: 0.4em 0 0.9em; }
+  .faint { color: var(--ink-faint); }
+  .quote { color: var(--ink-soft); font-style: italic; line-height: 1.45; margin: 0.6em 0 0; }
+  .desc { font-family: var(--serif); font-size: 1.08em; line-height: 1.5; margin: 0.3em 0 0.2em; }
+  .line { line-height: 1.5; margin: 0.1em 0; }
+
+  .kv { margin: 0.25em 0; line-height: 1.4; }
+  .kv .k {
+    display: block; color: var(--ink-faint); font-size: 0.72em; letter-spacing: 0.12em;
+    text-transform: uppercase; margin-bottom: 1px;
+  }
+  .info { display: flex; flex-wrap: wrap; margin-bottom: 0.6em; }
+  .info .kv { margin: 0 2.2em 0.3em 0; }
+
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; margin-bottom: 8px; background: var(--bg2);
+    border: 1px solid var(--line); border-radius: 3px;
+  }
+  .row .lab { font-size: 0.95em; padding-right: 12px; }
+  .stepper { display: flex; align-items: center; }
+  .stepper button { width: 2.3em; padding: 0; font-size: 1em; }
+  .stepper .val { min-width: 6.4em; text-align: center; color: var(--ink-strong); }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+
+  .grid { display: flex; flex-wrap: wrap; margin: 0 -6px; }
+  button.ev {
+    flex: 0 0 auto; width: calc(25% - 12px); min-width: 196px; min-height: 3.6em; margin: 0 6px 12px;
+    display: flex; flex-direction: column; justify-content: center; text-align: left;
+    padding: 8px 11px; white-space: normal; line-height: 1.25;
+    border-left-width: 4px; border-left-color: var(--dim);
+  }
+  .ev-n { font-family: var(--serif); font-size: 1.02em; color: var(--ink-strong); }
+  .ev-s { font-size: 0.7em; color: var(--ink-soft); line-height: 1.3; margin-top: 3px; }
+  button.ev:hover { border-color: var(--accent); opacity: 1; }
+  button.ev.g { border-left-color: var(--ok); }
+  button.ev.g .ev-s { color: var(--ok); }
+  button.ev.y { border-left-color: var(--warn); }
+  button.ev.y .ev-s { color: var(--warn); }
+  button.ev.r { border-left-color: var(--bad); }
+  button.ev.r .ev-s { color: var(--bad); }
+  button.ev.x { border-left-color: var(--dim); opacity: 0.55; }
+  button.ev.x .ev-s { color: var(--dim); }
+
+  .card { background: var(--bg2); border: 1px solid var(--line); border-radius: 4px; padding: 16px 20px 20px; }
+  .chip {
+    display: inline-block; font-size: 0.62em; letter-spacing: 0.06em; padding: 0.3em 0.7em;
+    border-radius: 2px; border: 1px solid; margin-left: 0.9em; vertical-align: 0.2em;
+  }
+  .chip.g { color: var(--ok); border-color: var(--ok); }
+  .chip.y { color: var(--warn); border-color: var(--warn); }
+  .chip.r { color: var(--bad); border-color: var(--bad); }
+  .chip.x { color: var(--dim); border-color: var(--dim); }
+  .card .row { margin-top: 1em; }
+  .card .btnrow { margin-top: 10px; }
+
+  .legend {
+    flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 8px 18px;
+    border-top: 1px solid var(--line); background: var(--bg2); font-size: 0.76em; color: var(--ink-soft);
+  }
+  .legend i {
+    display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px;
+    margin-right: 6px; vertical-align: -0.08em; border: 1px solid rgba(0, 0, 0, 0.35);
+  }
+  .dot-g { background: var(--ok); } .dot-y { background: var(--warn); }
+  .dot-r { background: var(--bad); } .dot-x { background: var(--dim); }
+</style>
+</head>
+<body>
+<div id="boot" class="boot">
+  <div class="boot-title">Mothra's Petplay AI - Events panel</div>
+  <p class="boot-text">The page is up. Waiting for the mod to send the events.</p>
+  <p class="boot-wait" id="bootWait"></p>
+  <button type="button" id="bootAsk">Ask the mod again</button>
+</div>
+<div id="panel">
+  <div class="top">
+    <div class="title">Mothra's Petplay AI<span>Events panel</span></div>
+    <div class="tools">
+      <button type="button" class="tool" id="fontMinus">A-</button>
+      <button type="button" class="tool" id="fontPlus">A+</button>
+      <button type="button" id="close">Close</button>
+    </div>
+  </div>
+  <div class="body">
+    <div class="tabs">
+      <button type="button" class="tab on" id="tab-core" role="tab">Core</button>
+      <button type="button" class="tab" id="tab-mp" role="tab">Mothra's Petplay</button>
+      <button type="button" class="tab" id="tab-own" role="tab">Own Events</button>
+    </div>
+    <div class="main" id="main"></div>
+  </div>
+  <div class="legend" id="legend">
+    <span><i class="dot-g"></i>In the owner's lists</span>
+    <span><i class="dot-y"></i>Available, not drawn this time</span>
+    <span><i class="dot-r"></i>Blocked for now</span>
+    <span><i class="dot-x"></i>Off or failed</span>
+  </div>
+</div>
+<script>
+(function () {
+  function el(tag, cls, value) {
+    var e = document.createElement(tag);
+    if (cls) { e.className = cls; }
+    if (value !== undefined) { e.textContent = value; }
+    return e;
+  }
+  function button(cls, label, fn) {
+    var b = el('button', cls, label);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function send(o) {
+    if (typeof window.mpnCmd === 'function') { window.mpnCmd(JSON.stringify(o)); }
+  }
+  function cap(s) {
+    s = String(s || '');
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  }
+  function text(v) { return String(v === undefined || v === null ? '' : v); }
+
+  // State the mod sent; where we are in the panel.
+  var S = null;
+  var tab = 'core';        // core | mp | own
+  var screen = 'tab';      // tab | seen | card
+  var cardId = '';         // "kind|name" while screen === 'card'
+  var lastKey = '';
+
+  // Colour classes as the mod sends them (MPN_Blocks.UiClass): g in the owner's lists, y available but not
+  // drawn, r blocked until it clears by itself, x off or failed.
+  var ORDER = { g: 0, y: 1, r: 2, x: 3 };
+  var GROUPS = { mp: [['d', 'Deals'], ['e', 'Scenes'], ['r', 'Errands'], ['c', 'Court']], own: [['o', '']] };
+
+  function events() { return (S && S.events) || []; }
+  function find(id) {
+    var l = events();
+    for (var i = 0; i < l.length; i++) {
+      if (l[i].k + '|' + l[i].n === id) { return l[i]; }
+    }
+    return null;
+  }
+  function statusLine(ev) {
+    if (ev.s === 'scope') { return "In the owner's lists"; }
+    if (ev.s === 'hidden') { return 'Not drawn this time'; }
+    return cap(ev.r);
+  }
+
+  // Building blocks: a line "label: value", a row with an On/Off button, a row with - value +.
+  function kv(label, value) {
+    var p = el('p', 'kv');
+    p.appendChild(el('span', 'k', label));
+    p.appendChild(el('span', '', text(value)));
+    return p;
+  }
+  function toggleRow(label, on, onToggle) {
+    var r = el('div', 'row');
+    r.appendChild(el('span', 'lab', label));
+    r.appendChild(button(on ? 'on' : '', on ? 'On' : 'Off', function () { onToggle(!on); }));
+    return r;
+  }
+  function stepRow(label, fmt, value, lo, hi, onChange) {
+    var r = el('div', 'row');
+    r.appendChild(el('span', 'lab', label));
+    var st = el('div', 'stepper');
+    var minus = button('', '-', function () { if (value > lo) { onChange(value - 1); } });
+    var plus = button('', '+', function () { if (value < hi) { onChange(value + 1); } });
+    minus.disabled = value <= lo;
+    plus.disabled = value >= hi;
+    st.appendChild(minus);
+    st.appendChild(el('span', 'val', fmt(value)));
+    st.appendChild(plus);
+    r.appendChild(st);
+    return r;
+  }
+
+  // Core: the general state and the settings that shape every event. No per-event information here.
+  function renderCore(m) {
+    var c = S.core;
+    m.appendChild(el('h2', '', 'Core'));
+    var info = el('div', 'info');
+    info.appendChild(kv('Owner', c.owner));
+    info.appendChild(kv('Here', c.loc));
+    info.appendChild(kv("Mothra's Petplay", c.petplay ? 'installed' : 'not installed'));
+    m.appendChild(info);
+
+    m.appendChild(el('h3', '', 'The owner'));
+    m.appendChild(toggleRow('Owner decided by AI', !!c.ai, function (on) {
+      c.ai = on ? 1 : 0; render(); send({ cmd: 'ai', on: on });
+    }));
+    m.appendChild(stepRow('The owner sees at most', function (v) { return v + ' at a time'; }, c.offer, 1, 20, function (v) {
+      c.offer = v; render(); send({ cmd: 'set', key: 'MPN_OfferCount', value: v });
+    }));
+    m.appendChild(stepRow('Bar repeats of the last', function (v) { return v === 0 ? 'off' : v + (v === 1 ? ' order' : ' orders'); },
+      c.norepeat, 0, 10, function (v) {
+      c.norepeat = v; render(); send({ cmd: 'set', key: 'MPN_NoRepeat', value: v });
+    }));
+
+    m.appendChild(el('h3', '', 'Blocks'));
+    m.appendChild(toggleRow('Restricting events stay out of dungeons', !!c.ruleDungeon, function (on) {
+      c.ruleDungeon = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_Rule|dungeon', value: on ? 1 : 0 });
+    }));
+    m.appendChild(toggleRow('Town events need a town or a home', !!c.ruleSense, function (on) {
+      c.ruleSense = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_Rule|sense', value: on ? 1 : 0 });
+    }));
+
+    m.appendChild(el('h3', '', 'Owner initiative'));
+    m.appendChild(stepRow('Owner initiative: an urge every', function (v) { return v === 0 ? 'off' : v + ' game h'; },
+      Math.round(c.initiative), 0, 24, function (v) {
+      c.initiative = v; render(); send({ cmd: 'set', key: 'MPN_Initiative', value: v });
+    }));
+    m.appendChild(toggleRow('Quiet in dungeons', !!c.quietDungeon, function (on) {
+      c.quietDungeon = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_NoDungeonInitiative', value: on ? 1 : 0 });
+    }));
+    m.appendChild(toggleRow("Show the mod's story boxes", !!c.storyBoxes, function (on) {
+      c.storyBoxes = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_StoryBoxes', value: on ? 1 : 0 });
+    }));
+
+    m.appendChild(el('h3', '', 'View'));
+    var br = el('div', 'btnrow');
+    br.appendChild(button('', 'What the owner sees', function () { screen = 'seen'; render(); }));
+    br.appendChild(button('', 'Redraw the sample', function () { send({ cmd: 'redraw' }); }));
+    var re = button('', 'Re-enable all failed scenes', function () { send({ cmd: 'reenableAll' }); });
+    re.disabled = !c.failed;
+    br.appendChild(re);
+    m.appendChild(br);
+  }
+
+  // An events tab: every event as a coloured panel, by groups. Sorted by state, then by name.
+  function renderEvents(m, which) {
+    if (!S.core.ai) {
+      m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
+      return;
+    }
+    var all = events();
+    var shown = 0;
+    GROUPS[which].forEach(function (g) {
+      var items = [];
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].k === g[0]) { items.push(all[i]); }
+      }
+      if (!items.length) { return; }
+      shown += items.length;
+      if (g[1]) { m.appendChild(el('h3', '', g[1])); }
+      items.sort(function (a, b) {
+        return (ORDER[a.cl] - ORDER[b.cl]) || (a.n < b.n ? -1 : (a.n > b.n ? 1 : 0));
+      });
+      var grid = el('div', 'grid');
+      items.forEach(function (e) {
+        var b = button('ev ' + e.cl, '', function () { cardId = e.k + '|' + e.n; screen = 'card'; render(); });
+        b.appendChild(el('span', 'ev-n', text(e.n)));
+        b.appendChild(el('span', 'ev-s', statusLine(e)));
+        grid.appendChild(b);
+      });
+      m.appendChild(grid);
+    });
+    if (!shown) { m.appendChild(el('p', 'note', 'Nothing here right now.')); }
+  }
+
+  // One event: description as the prompt has it, where it starts, status, the switch, the cooldown placeholder.
+  function renderCard(m) {
+    var e = find(cardId);
+    if (!e) { screen = 'tab'; render(); return; }
+    m.appendChild(button('back', 'Back', function () { screen = 'tab'; render(); }));
+    var box = el('div', 'card');
+    var h = el('h2', '', text(e.n));
+    h.appendChild(el('span', 'chip ' + e.cl, statusLine(e)));
+    box.appendChild(h);
+    var d = text(e.d);
+    var pre = text(e.n) + ' - ';
+    if (d.indexOf(pre) === 0) { d = d.slice(pre.length); }
+    if (d) { box.appendChild(el('p', 'desc', d)); }
+    box.appendChild(kv('Where it starts', e.w));
+    box.appendChild(kv('Status', statusLine(e)));
+    // The mod's own refusal to the owner, when it is the event's mechanics (not a general rule) that block it.
+    if (e.s === 'blocked' && (e.c === 'place' || e.c === 'busy' || e.c === 'repeat') && e.t && e.t !== e.d) {
+      box.appendChild(el('p', 'quote', text(e.t)));
+    }
+    box.appendChild(toggleRow('Enabled', !e.off, function (on) {
+      e.off = on ? 0 : 1; render(); send({ cmd: 'off', kind: e.k, name: e.n, on: on });
+    }));
+    if (e.c === 'failed') {
+      var br = el('div', 'btnrow');
+      br.appendChild(button('primary', 'Try again here', function () { send({ cmd: 'reenable', name: e.n }); }));
+      box.appendChild(br);
+    }
+    m.appendChild(box);
+    m.appendChild(el('p', 'note', 'Cooldown: not in this version yet.'));
+  }
+
+  // "What the owner sees": the same lists the prompt gets.
+  function listSection(m, title, shown, total, lines, why) {
+    var head = title;
+    if (total > shown) { head += ' (' + shown + ' of ' + total + ' - there may be more)'; }
+    m.appendChild(el('h3', '', head));
+    var l = lines || [];
+    if (!l.length) {
+      m.appendChild(el('p', 'line faint', why ? '(none: ' + why + ')' : '(none right now)'));
+    } else {
+      for (var i = 0; i < l.length; i++) { m.appendChild(el('p', 'line', text(l[i]))); }
+    }
+    var rest = total - shown;
+    if (rest > 0) { m.appendChild(el('p', 'line faint', '(' + rest + ' more in the pool, not drawn this time)')); }
+  }
+  function renderSeen(m) {
+    m.appendChild(button('back', 'Back', function () { screen = 'tab'; render(); }));
+    m.appendChild(el('h2', '', "What the owner sees"));
+    if (!S.core.ai) {
+      m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
+      return;
+    }
+    var v = S.seen || {};
+    listSection(m, 'Deals shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
+    listSection(m, 'Scenes shown to the owner', v.evShown, v.evTotal, v.events, '');
+    listSection(m, 'Errands shown to the owner', v.errShown, v.errTotal, v.errands, '');
+    m.appendChild(el('h3', '', 'The rest of the owner\'s picture'));
+    m.appendChild(kv('Deals on the pet', v.onPet || 'none'));
+    if (v.errand) { m.appendChild(kv('Your pet is on the errand', v.errand)); }
+    m.appendChild(kv('Court matters', v.court || '(nothing in this hold right now)'));
+    m.appendChild(kv('Lately with your pet', v.lately || 'nothing'));
+  }
+
+  function render() {
+    var panel = document.getElementById('panel');
+    var boot = document.getElementById('boot');
+    if (!S || !S.core) {
+      panel.className = '';
+      boot.className = 'on';
+      return;
+    }
+    boot.className = '';
+    panel.className = 'on';
+    document.getElementById('legend').style.display = (screen === 'tab' && tab !== 'core') ? '' : 'none';
+    ['core', 'mp', 'own'].forEach(function (t) {
+      var on = screen === 'tab' && t === tab;
+      var b = document.getElementById('tab-' + t);
+      b.className = on ? 'tab on' : 'tab';
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    var m = document.getElementById('main');
+    // The list keeps its scroll place when the mod answers a click; a new screen starts at the top.
+    var key = screen + '|' + tab + '|' + cardId;
+    var top = (key === lastKey) ? m.scrollTop : 0;
+    lastKey = key;
+    m.textContent = '';
+    if (screen === 'seen') { renderSeen(m); }
+    else if (screen === 'card') { renderCard(m); }
+    else if (tab === 'core') { renderCore(m); }
+    else { renderEvents(m, tab); }
+    m.scrollTop = top;
+  }
+
+  // What the mod sends, record by record (MPN_UI.psc): no JSON and no escaping travels through Magelight.
+  // Fields are cut by the character with code 1, records and list lines by the one with code 2.
+  var SEP = String.fromCharCode(1);
+  var SEP2 = String.fromCharCode(2);
+  var core = null, seen = null, rows = [], gotChars = 0, badRows = 0;
+  function num(v) { return parseInt(v, 10) || 0; }
+  function log(msg) {
+    if (window.console && console.warn) { console.warn('[Petplay AI] page: ' + msg); }   // lands in Magelight.log
+  }
+
+  window.mpnBegin = function () {
+    core = null; seen = null; rows = []; gotChars = 0; badRows = 0;
+  };
+  // AI mode, owner, Petplay installed, where we are, sample budget, repeat window, two block rules,
+  // initiative hours, quiet in dungeons, story boxes, failed-scene records.
+  window.mpnCore = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    var f = a.split(SEP);
+    core = { ai: num(f[0]), owner: f[1], petplay: num(f[2]), loc: f[3], offer: num(f[4]), norepeat: num(f[5]),
+      ruleDungeon: num(f[6]), ruleSense: num(f[7]), initiative: num(f[8]), quietDungeon: num(f[9]),
+      storyBoxes: num(f[10]), failed: num(f[11]) };
+  };
+  // "What the owner sees": the three sampled lists with their counts, the rest of the owner's picture.
+  window.mpnSeen = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    var f = a.split(SEP);
+    seen = { dealShown: num(f[0]), dealTotal: num(f[1]), deals: f[2] ? f[2].split(SEP2) : [], whyNoDeal: f[3],
+      evShown: num(f[4]), evTotal: num(f[5]), events: f[6] ? f[6].split(SEP2) : [], errShown: num(f[7]),
+      errTotal: num(f[8]), errands: f[9] ? f[9].split(SEP2) : [], errand: f[10], court: f[11], lately: f[12], onPet: f[13] };
+  };
+  // Event records, several per call: kind, name, state, block code, colour class, reason, status text,
+  // description, where it starts, switched off by the player.
+  window.mpnRows = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    var recs = a.split(SEP2);
+    for (var i = 0; i < recs.length; i++) {
+      var f = recs[i].split(SEP);
+      if (f.length !== 10) {
+        badRows++;
+        if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 10: ' + recs[i].slice(0, 160)); }
+        continue;
+      }
+      rows.push({ k: f[0], n: f[1], s: f[2], c: f[3], cl: f[4], r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]) });
+    }
+  };
+  // The mod says how many records it sent. Each opening starts on the tabs: the page lives on between
+  // openings, so a card left open last time is not where the player wants to land now.
+  window.mpnEnd = function (arg) {
+    var expect = num(arg);
+    log('end - rows ' + rows.length + ' of ' + expect + ', bad ' + badRows + ', chars ' + gotChars + ', core ' + (core ? 'yes' : 'no'));
+    if (document.getElementById('panel').className !== 'on') {
+      screen = 'tab';
+      lastKey = '';
+    }
+    S = core ? { core: core, events: rows, seen: seen || {} } : null;
+    render();
+    send({ cmd: 'state', rows: rows.length, expect: expect, bad: badRows, chars: gotChars });
+  };
+
+  // While the panel is up without data, say so plainly and let the player ask the mod again.
+  var askedAt = Date.now();
+  function noteActivity() { askedAt = Date.now(); }
+  ['mousemove', 'keydown', 'mousedown'].forEach(function (n) { document.addEventListener(n, noteActivity); });
+  window.addEventListener('focus', noteActivity);
+  window.setInterval(function () {
+    if (S && S.core) { return; }
+    var wait = Math.round((Date.now() - askedAt) / 1000);
+    document.getElementById('bootWait').textContent = (wait < 4) ? '' :
+      'The page is working, but the mod has sent nothing for ' + wait + ' s. Press "Ask the mod again". ' +
+      'If nothing changes, the Papyrus log lines "[Petplay AI] UI" say why.';
+  }, 500);
+  document.getElementById('bootAsk').addEventListener('click', function () {
+    noteActivity();
+    document.getElementById('bootWait').textContent = '';
+    log('"Ask the mod again" pressed');
+    send({ cmd: 'refresh' });
+  });
+
+  ['core', 'mp', 'own'].forEach(function (t) {
+    document.getElementById('tab-' + t).addEventListener('click', function () { tab = t; screen = 'tab'; render(); });
+  });
+  document.getElementById('close').addEventListener('click', function () { send({ cmd: 'close' }); });
+
+  // Readability on a high-resolution screen: one base size drives every size on the page.
+  function fontStep(delta) {
+    var now = parseInt(window.getComputedStyle(document.documentElement).fontSize, 10) || 17;
+    var next = now + delta;
+    if (next < 14) { next = 14; }
+    if (next > 26) { next = 26; }
+    document.documentElement.style.fontSize = next + 'px';
+  }
+  document.getElementById('fontMinus').addEventListener('click', function () { fontStep(-1); });
+  document.getElementById('fontPlus').addEventListener('click', function () { fontStep(1); });
+
+  // The mouse wheel scrolls the content. Handled here: if the host also scrolls natively, preventDefault keeps
+  // it from doubling; a wheel event without a delta is left to the host.
+  var main = document.getElementById('main');
+  main.addEventListener('wheel', function (e) {
+    var d = e.deltaY || (e.wheelDelta ? -e.wheelDelta : 0);
+    if (!d || main.scrollHeight <= main.clientHeight) { return; }
+    e.preventDefault();
+    main.scrollTop += d;
+  }, false);
+
+  // Enter presses the focused button; Escape steps back, and closes the panel from a tab. The mod counts
+  // one close only, whether Magelight also leaves UI mode on Escape or not.
+  document.addEventListener('keydown', function (e) {
+    if (!S) { return; }
+    if (e.key === 'Enter' || e.keyCode === 13) {
+      var f = document.activeElement;
+      if (f && f.tagName === 'BUTTON' && !f.disabled) {
+        e.preventDefault();
+        f.click();
+      }
+    } else if (e.key === 'Escape' || e.keyCode === 27) {
+      e.preventDefault();
+      if (screen !== 'tab') { screen = 'tab'; render(); } else { send({ cmd: 'close' }); }
+    }
+  });
+})();
+</script>
+</body>
+</html>

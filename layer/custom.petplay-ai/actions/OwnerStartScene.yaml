@@ -1,0 +1,38 @@
+name: OwnerStartScene
+description: >-
+  Start one of your OWN arrangements with {{ player.name }} - the exact
+  name from your scene list. These are setups of your own making: your
+  contraption, your call. It begins on its own once your talk is over.
+  One scene at a time.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Scenes
+executionFunctionName: StartCoreScene
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: sceneName
+    description: "Exact name of your own arrangement, e.g. 'A night on display'."
+
+eligibilityRules:
+  - conditions:
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "none", "MPN_CanOwnScene", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} started the scene '{{ sceneName }}' with {{ player.name }}."
+isShortLived: false
+enabled: true
+defaultPriority: 5

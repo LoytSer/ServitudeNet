@@ -1,0 +1,15 @@
+# Normalize line endings: repo stores LF, working copy follows the platform default
+* text=auto
+
+# Binary files - never normalize
+*.zip binary
+*.7z binary
+*.esp binary
+*.esm binary
+*.bsa binary
+*.pex binary
+*.dds binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.ttf binary
