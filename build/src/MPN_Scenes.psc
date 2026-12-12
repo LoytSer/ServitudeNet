@@ -12,7 +12,9 @@ Skyrim.esm, StorageUtil-ключи (ABI ядра: MPN_Barred, MPN_Hist; о со�
 ядро (NightRunning/StartPending/IsCoreScene/SceneCatalog/OnLoadRearm), ядро
 никого не спрашивает. С 0.14.0 сцена - источник каталога ядра (MPN_Blocks):
 строка "name|tags|code|text" - теги и код блока сообщает здесь, а правила
-данжа и смысла, статусы и скоуп решает ядро.}
+данжа и смысла, статусы и скоуп решает ядро. С 0.16.0 ночь - СЦЕНА для ядра:
+SceneBegan в начале ночи (до утра не начинается ничего), SceneEnded(True)
+утром - кулдауны сцены отсчитываются с её конца.}
 
 ; --- состояние ночной сцены ---
 ObjectReference mpnNightFurn = None     ; поставленный contraption (None = ночи нет)
@@ -247,6 +249,9 @@ Function ExecuteNight(Actor owner)
     mpnNightFurn = furn
     mpnNightMarker = marker
     mpnNightOwner = owner
+    ; PETPLAY-AI (0.16.0): сцена идёт - ядро блокирует прочие ивенты до утра
+    ; (busy), кулдауны начнутся с конца сцены (MorningCleanup)
+    MPN_Blocks.SceneBegan("o", SceneNightName())
     StorageUtil.SetFloatValue(None, "MPN_SceneWakeHour", wakeHour)
     String petName = pet.GetDisplayName()
     ; факт - всем в зале (посетители видят питомца и реагируют живым диалогом);
@@ -286,6 +291,12 @@ Function MorningCleanup()
     mpnNightFurn = None
     mpnNightMarker = None
     mpnNightOwner = None
+    ; PETPLAY-AI (0.16.0): ночь состоялась - кулдауны сцены (глобальный и её
+    ; собственный) отсчитываются с этого утра (решение пользователя: у сцен
+    ; кулдаун начинается после завершения). Ключ называем снова: за ночь флаг
+    ; могла перезаписать чужая сцена менеджера событий (без ключа)
+    MPN_Blocks.SceneBegan("o", SceneNightName())
+    MPN_Blocks.SceneEnded(True)
     Actor pet = Game.GetPlayer()
     zadclibs zc = Zadc()
     If zc && furn && zc.GetUser(furn) == pet

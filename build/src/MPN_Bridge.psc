@@ -22,6 +22,10 @@ Bool dungeonSeen = False     ; были в данже (для паузы пос�
 Float dungeonLeftRT = 0.0    ; реальное время выхода из данжа
 Bool nudgePending = False    ; позыв, вооружённый из MCM (ждёт закрытия меню)
 Float nudgeArmedRT = 0.0     ; реальное время вооружения позыва (защита от зависания)
+Bool triggerPending = False  ; вызов ивента, вооружённый из панели "Trigger now" (0.16.2; ждёт закрытия панели)
+String triggerKind = ""      ; род вызванного ивента (d/e/o/r/c) и его имя
+String triggerName = ""
+Float triggerArmedRT = 0.0   ; реальное время вооружения вызова (защита от зависания)
 Float lastStoryThoughtRT = -999.0  ; реальное время последней мысли по сторибоксу (анти-спам)
 String lastTrace = ""        ; последняя строка диагностики "owner sees" (пишем только при изменении)
 
@@ -56,6 +60,9 @@ Function OnGameLoaded()
     MPN_Blocks.Commit("")
     MPN_MarkGuards()              ; стражи рядом при загрузке - сразу с меткой
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): сейв со «висящим» событием лечим при загрузке
+    ; PETPLAY-AI (0.16.2): вызов, вооружённый из панели, не переживает загрузку -
+    ; сейв мог быть сделан в секунду между "Trigger now" и доставкой
+    triggerPending = False
     ; PETPLAY-AI (0.13.0): будильник нашей ночной сцены не переживает
     ; сейв/лоад - перевзводим (ядро -> ядро, см. MPN_Scenes.OnLoadRearm)
     MPN_Scenes sc = Self as MPN_Scenes
@@ -236,6 +243,13 @@ Function DeactivateAIMode()
     StorageUtil.SetIntValue(None, "MPN_CanOwnScene", 0)
     StorageUtil.SetIntValue(None, "MPN_CanErrand", 0)
     StorageUtil.SetIntValue(None, "MPN_CourtOpen", 0)
+    ; PETPLAY-AI (0.16.0): флаг сцены - тоже закрыть: вне AI-режима блоки ядра
+    ; не действуют, не оставляем после себя "сцена идёт" (она могла кончиться,
+    ; пока режим был выключен - крючки работают только в AI-режиме)
+    MPN_Blocks.SceneEnded(False)
+    ; PETPLAY-AI (0.16.2): вызов из панели вооружается только в AI-режиме -
+    ; не оставляем его на случай повторного включения
+    triggerPending = False
     MPN_Events.SendAIEvent(False, MPN_State.Owner(), PlayerRef)
     Debug.Notification("[Petplay AI] Mothra's Petplay runs its own scripts again.")
 EndFunction
@@ -450,6 +464,10 @@ Event OnMPNCourt(String strArg, Float numArg)
             why = "it quietly fell through"
         EndIf
         SkyrimNetApi.RegisterPersistentEvent("The visit to the court of " + holdName + " fell through - " + why + ".", PlayerRef, None)
+        ; PETPLAY-AI (0.16.0): сорванный визит - не сцена: гасим флаг сразу
+        ; (визит мог сорваться ещё внутри DebugStart, до того как VisitCourt
+        ; назвал его ключ); кулдаун не стартует
+        MPN_Blocks.SceneEnded(False)
     ElseIf reason == "registered"
         ; PETPLAY-AI (0.11.0): регистрация завершена (ComeBack после
         ; наблюдения). Досье обновляем СРАЗУ (обычно это делает тик 10 с,
@@ -610,6 +628,22 @@ Event OnUpdate()
             nudgePending = False     ; не зависаем: мир так и не стал готов
         EndIf
     EndIf
+    ; PETPLAY-AI (0.16.2): вызов ивента, вооружённый из панели ("Trigger now"
+    ; на карточке) - тем же порядком, что и позыв из MCM
+    If triggerPending
+        Actor trigOwner = MPN_State.Owner()
+        If !trigOwner
+            triggerPending = False
+            Debug.Trace("[Petplay AI] trigger dropped - no owner: " + triggerKind + "|" + triggerName)
+        ElseIf NarrationReady(trigOwner)
+            triggerPending = False
+            Int trigResult = SkyrimNetApi.DirectNarration(TriggerText(triggerKind, triggerName, trigOwner, MPN_State.PetName()), trigOwner, PlayerRef)
+            Debug.Trace("[Petplay AI] trigger sent (" + trigResult + "): " + triggerKind + "|" + triggerName)
+        ElseIf Utility.GetCurrentRealTime() - triggerArmedRT > 180.0
+            triggerPending = False     ; не зависаем: мир так и не стал готов
+            Debug.Trace("[Petplay AI] trigger dropped - the world never became ready: " + triggerKind + "|" + triggerName)
+        EndIf
+    EndIf
     RegisterForSingleUpdate(10.0)
 EndEvent
 
@@ -689,6 +723,11 @@ Function PublishSnapshot()
         locClass = 2
     EndIf
     StorageUtil.SetIntValue(None, "MPN_LocClass", locClass)
+
+    ; PETPLAY-AI (0.16.0): страховка флага сцены - ядро читает его в каждом
+    ; правиле блока (пока сцена идёт, не начинается ничего), приводим к факту
+    ; ДО сборки статусов
+    SyncSceneFlag()
 
     ; МЕНЮ ВЛАДЕЛЬЦА: общий бюджет выборки. Слайдер "The owner sees at most"
     ; (MPN_OfferCount) задаёт СУММАРНОЕ число позиций во всех трёх меню
@@ -837,6 +876,59 @@ Function PublishSnapshot()
     TraceSnapshot(sk)
     ; новый список статусов целиком собран - теперь он живой
     MPN_Blocks.Commit(sk)
+EndFunction
+
+; PETPLAY-AI (0.16.0): страховка флага сцены (MPN_Blocks: "MPN_SceneOn").
+; Ставят и снимают его сами сцены в момент старта и конца - ядро узнаёт тут
+; же (крючки менеджера событий Pet Project, MPN_Scenes). Здесь только приводим
+; флаг к факту, если он отстал: AI-режим выключили и включили посреди сцены
+; (крючки работают только в AI-режиме), сцена кончилась нестандартно. Кулдауны
+; отсюда НЕ стартуют - их пускает только честный конец сцены.
+; [MP PLUGIN SECTION: читает менеджер событий Mothra's Petplay]
+Function SyncSceneFlag()
+    Bool real = False
+    String nm = ""
+    pp_eventManager em = MPN_State.Em()
+    If em && em.eventRunning
+        real = True
+        nm = StorageUtil.GetStringValue(None, "pc_eventName", "")
+    EndIf
+    MPN_Scenes scn = Self as MPN_Scenes
+    Bool own = scn && scn.NightRunning()
+    If own
+        real = True
+        nm = scn.SceneNightName()
+    EndIf
+    If real == MPN_Blocks.SceneOn()
+        Return
+    EndIf
+    If real
+        MPN_Blocks.SceneBegan(RunningSceneKey(nm, own), nm)
+    Else
+        MPN_Blocks.SceneEnded(False)
+    EndIf
+    Debug.Trace("[Petplay AI] scene flag re-synced: " + real)
+EndFunction
+
+; PETPLAY-AI (0.16.0): ключ "kind|name" идущей сцены по её имени - для
+; страховки флага (обычно ключ называет MPN_Actions в момент старта).
+; Только ивент каталога владельца: сцена, начатая без его приказа (сцены
+; брака, отладочный запуск), кулдаунов не запускает - ключ пустой.
+; [MP PLUGIN SECTION: "Meeting with the Jarl" - событие Mothra's Petplay,
+; в каталоге ему соответствует строка двора kind "c" - та же связка, что
+; в PublishHistory]
+String Function RunningSceneKey(String name, Bool own)
+    MPN_Scenes scn = Self as MPN_Scenes
+    If own && scn
+        Return "o|" + scn.SceneNightName()
+    EndIf
+    If name == "Meeting with the Jarl"
+        Return "c|Court visit"
+    EndIf
+    If MPN_Blocks.StatusHas("e", name)
+        Return "e|" + name
+    EndIf
+    Return ""
 EndFunction
 
 ; PETPLAY-AI (0.15.2): диагностика одной строкой - что владелец увидит в
@@ -1240,6 +1332,51 @@ Function TestNudge()
     nudgePending = True
     nudgeArmedRT = Utility.GetCurrentRealTime()
     Debug.Notification("[Petplay AI] Urge armed - it will arrive once you close this menu.")
+EndFunction
+
+; ===========================================================================
+; Вызов ивента руками (0.16.2): кнопка "Trigger now" на карточке ивента в панели
+;
+; Для проверки кулдаунов и блоков игрок пишет в SkyrimNet прямую наррацию
+; вроде "Lydia decides to start a Solicitation errand." - кнопка делает то
+; же самое: владельцу уходит DirectNarration "владелец решает начать
+; <ивент>", а что делать, решает его LLM через своё обычное действие. Все
+; блоки работают как в игре: ивент на своём кулдауне (или выключен) -
+; действие отказывает владельцу тем же текстом; при глобальном кулдауне и
+; идущей сцене действий сцен, поручений и двора у владельца нет - он
+; отвечает своими словами.
+;
+; Панель - это меню: наррация доходит только при закрытом меню, поэтому
+; кнопка ВООРУЖАЕТ вызов (MPN_ArmTrigger), панель закрывается, а доставляет
+; первый тик после закрытия (OnUpdate) - тот же порядок, что у позыва из MCM.
+; ===========================================================================
+
+; Игрок нажал "Trigger now" в карточке (MPN_UI). False - в AI-режиме
+; владельцу никто не решает, вызвать нечего.
+Bool Function MPN_ArmTrigger(String kind, String name)
+    If !aiActive || kind == "" || name == ""
+        Return False
+    EndIf
+    triggerKind = kind
+    triggerName = name
+    triggerPending = True
+    triggerArmedRT = Utility.GetCurrentRealTime()
+    Debug.Trace("[Petplay AI] trigger armed: " + kind + "|" + name)
+    Return True
+EndFunction
+
+; Сама фраза - третьим лицом, как её пишет игрок от руки. Имя ивента - то,
+; что владелец видит в своих списках.
+String Function TriggerText(String kind, String name, Actor owner, String pet)
+    String who = owner.GetDisplayName()
+    If kind == "d"
+        Return who + " decides to put the '" + name + "' deal on " + pet + "."
+    ElseIf kind == "r"
+        Return who + " decides to send " + pet + " on the '" + name + "' errand."
+    ElseIf kind == "c"
+        Return who + " decides to take " + pet + " to the court."
+    EndIf
+    Return who + " decides to start the '" + name + "' scene with " + pet + "."
 EndFunction
 
 ; Почему позыв не приходит прямо сейчас ("" = пора, ждём только доставки).

@@ -15,7 +15,13 @@
   There is no waiting screen: the frame is drawn at once, the content appears when the mod's data arrives (about a
   second after the opening; on every opening but the first the previous content is there meanwhile).
   Fonts are the ones Windows ships, so nothing is bundled.
-  Ultralight paints no native sliders, checkboxes or selects: everything is a button.
+  Ultralight paints no native sliders, checkboxes or selects: a switch is a button, a number is typed into a text
+  field (the kind of field the Magelight host itself uses for the search box of its mod list). While a field has
+  the focus the host opens its own on-screen keyboard over the page; the field asks it for the pad of digits.
+  Cooldowns (in game time) are set here: the global one on Core (hours), each event's own one on its card (days).
+  The mod only records when a cooldown started, so the time left it sends is live and a changed setting applies at once.
+  "Trigger now" on a card is a debug aid: the same as typing "<owner> decides to ..." into SkyrimNet's narration box
+  by hand. The mod closes the panel and the owner hears it; whether the event starts is still the owner's call.
 -->
 <style>
   :root {
@@ -112,9 +118,18 @@
     border: 1px solid var(--line); border-radius: 3px;
   }
   .row .lab { font-size: 0.95em; padding-right: 12px; }
-  .stepper { display: flex; align-items: center; }
-  .stepper button { width: 2.3em; padding: 0; font-size: 1em; }
-  .stepper .val { min-width: 6.4em; text-align: center; color: var(--ink-strong); }
+  /* A number typed on the keyboard: a plain text field styled here (the recipe of the host's search field), with the
+     unit standing to its right as a reminder. The script keeps digits only. */
+  .numwrap { display: flex; align-items: center; }
+  input.num {
+    box-sizing: border-box; width: 4.6em; height: 2.3em; margin: 0; padding: 0 6px;
+    font-family: var(--sans); font-size: 0.95em; text-align: center;
+    background: var(--well); color: var(--ink-strong); border: 1px solid var(--edge); border-radius: 3px;
+    outline: none; caret-color: var(--accent); -webkit-user-select: text; user-select: text;
+  }
+  input.num:focus { border-color: var(--accent); background: var(--bg); }
+  input.num::placeholder { color: var(--ink-faint); }
+  .unit { margin-left: 9px; color: var(--ink-soft); font-size: 0.9em; }
   .btnrow { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 
   .grid { display: flex; flex-wrap: wrap; margin: 0 -6px; }
@@ -223,8 +238,8 @@
   var screen = 'tab';      // tab | seen | card
   var cardId = '';         // "kind|name" while screen === 'card'
   var lastKey = '';
-  // What the player switched in this opening, by "kind|name": { off: 0|1 }. The mod rebuilds its lists after the panel
-  // closes, so these stand in until data from a newer build (gen) arrives.
+  // What the player switched in this opening, by "kind|name": { off: 0|1, cd: days }. The mod rebuilds its lists after
+  // the panel closes, so these stand in until data from a newer build (gen) arrives.
   var local = {};
   var stale = false;       // something was changed from the panel: the lists catch up after it closes
   var lastGen = null;
@@ -245,11 +260,22 @@
     }
     return null;
   }
+  // What the player switched in this opening for one event, kept across the switches of the same event.
+  function setLocal(id, change) {
+    var o = local[id] || {};
+    Object.keys(change).forEach(function (k) { o[k] = change[k]; });
+    local[id] = o;
+  }
   // An event as the player should see it now: the mod's record, or the player's own switch until the lists catch up.
   function shown(e) {
     var o = local[e.k + '|' + e.n];
     if (!o) { return e; }
-    return { k: e.k, n: e.n, s: 'pending', c: o.off ? 'off' : '', cl: o.off ? 'x' : 'y', off: o.off, d: e.d, w: e.w, t: '',
+    var cd = o.cd === undefined ? e.cd : o.cd;
+    if (o.off === undefined) {
+      // Only the cooldown was touched: whether the event is blocked still waits for the mod.
+      return { k: e.k, n: e.n, s: e.s, c: e.c, cl: e.cl, off: e.off, d: e.d, w: e.w, t: e.t, r: e.r, cd: cd };
+    }
+    return { k: e.k, n: e.n, s: 'pending', c: o.off ? 'off' : '', cl: o.off ? 'x' : 'y', off: o.off, d: e.d, w: e.w, t: '', cd: cd,
       r: o.off ? 'Switched off by you' : 'Refreshes when you close the panel' };
   }
   function statusLine(ev) {
@@ -258,7 +284,7 @@
     return cap(ev.r);
   }
 
-  // Building blocks: a line "label: value", a row with an On/Off button, a row with - value +.
+  // Building blocks: a line "label: value", a row with an On/Off button, a row with a number field.
   function kv(label, value) {
     var p = el('p', 'kv');
     p.appendChild(el('span', 'k', label));
@@ -271,18 +297,84 @@
     r.appendChild(button(on ? 'on' : '', on ? 'On' : 'Off', function () { onToggle(!on); }));
     return r;
   }
-  function stepRow(label, fmt, value, lo, hi, onChange) {
+  // A number typed on the keyboard. The field holds a whole number: digits only, kept inside lo..hi; emptied by the
+  // player it means lo. A click (or the focus alone, as from Tab) empties the field and keeps the old value as its
+  // placeholder, so typing replaces the number; a field left empty shows the number that stands. Every key reaches
+  // the mod at once - nothing typed can be lost by closing the panel; the mod does not answer these commands with
+  // the whole list, so the field keeps its place and its focus. The mod's number is the truth of the page: what the
+  // field shows while empty is a convenience, never a state the mod waits for.
+  // getValue() - the value as the page knows it now; onType(n) - the player typed n (the page shows it); onSend(n) -
+  // tell the mod. Both "input" and "keyup" report a key: one of them is enough, a repeat is not sent twice.
+  var typing = null;        // the number field the player is in: { el, shut }
+  function shutField(f) {
+    if (!typing || typing.el !== f) { return; }
+    var shut = typing.shut;
+    typing = null;
+    shut();
+  }
+  function findById(root, id) {
+    if (root.id === id) { return root; }
+    for (var i = 0; i < root.children.length; i++) {
+      var hit = findById(root.children[i], id);
+      if (hit) { return hit; }
+    }
+    return null;
+  }
+  function numberRow(id, label, unit, getValue, lo, hi, onType, onSend) {
     var r = el('div', 'row');
     r.appendChild(el('span', 'lab', label));
-    var st = el('div', 'stepper');
-    var minus = button('', '-', function () { if (value > lo) { onChange(value - 1); } });
-    var plus = button('', '+', function () { if (value < hi) { onChange(value + 1); } });
-    minus.disabled = value <= lo;
-    plus.disabled = value >= hi;
-    st.appendChild(minus);
-    st.appendChild(el('span', 'val', fmt(value)));
-    st.appendChild(plus);
-    r.appendChild(st);
+    var w = el('div', 'numwrap');
+    var f = el('input', 'num');
+    f.type = 'text';
+    f.id = id;
+    f.maxLength = String(hi).length;
+    f.autocomplete = 'off';
+    f.spellcheck = false;
+    // The host's on-screen keyboard (Magelight 1.11) opens over the page when a field takes the focus. Its layout
+    // follows the field's inputmode ("numeric" - a pad of digits, not the whole QWERTY) and its Enter key is
+    // labelled by enterkeyhint ("done": Enter here only leaves the field).
+    f.setAttribute('inputmode', 'numeric');
+    f.setAttribute('enterkeyhint', 'done');
+    f.value = String(getValue());
+    var blank = false;       // emptied by the page, nothing typed since: the old value still stands with the mod
+    var lastSent = null;     // the number the mod was last told from this field
+    function typed() {
+      var d = text(f.value).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      if (d === '' && blank) { return; }
+      blank = false;
+      var n = d === '' ? lo : parseInt(d, 10);
+      if (n > hi) { n = hi; }
+      if (n < lo) { n = lo; }
+      if (d === '') { f.placeholder = String(n); } else if (f.value !== String(n)) { f.value = String(n); }
+      if (n === lastSent) { return; }
+      lastSent = n;
+      onType(n);
+      onSend(n);
+    }
+    function enter() {
+      if (text(f.value) !== '') { f.placeholder = f.value; }
+      f.value = '';
+      blank = true;
+      typing = { el: f, shut: shut };
+    }
+    function shut() {
+      blank = false;
+      f.placeholder = '';
+      if (text(f.value) === '') { f.value = String(getValue()); }
+    }
+    f.addEventListener('input', typed);
+    f.addEventListener('keyup', typed);
+    // The focus can come with a click or without one (Tab): each starts a new number. The page itself gives the
+    // focus back after drawing the field anew (render) - that is no new click into it.
+    f.addEventListener('focus', function () {
+      typing = { el: f, shut: shut };
+      if (!f.mpnBack) { enter(); }
+    });
+    f.addEventListener('click', enter);
+    f.addEventListener('blur', function () { shutField(f); });
+    w.appendChild(f);
+    w.appendChild(el('span', 'unit', unit));
+    r.appendChild(w);
     return r;
   }
 
@@ -300,13 +392,10 @@
     m.appendChild(toggleRow('Owner decided by AI', !!c.ai, function (on) {
       c.ai = on ? 1 : 0; stale = on; render(); send({ cmd: 'ai', on: on });
     }));
-    m.appendChild(stepRow('The owner sees at most', function (v) { return v + ' at a time'; }, c.offer, 1, 20, function (v) {
-      c.offer = v; stale = true; render(); send({ cmd: 'set', key: 'MPN_OfferCount', value: v });
-    }));
-    m.appendChild(stepRow('Bar repeats of the last', function (v) { return v === 0 ? 'off' : v + (v === 1 ? ' order' : ' orders'); },
-      c.norepeat, 0, 10, function (v) {
-      c.norepeat = v; stale = true; render(); send({ cmd: 'set', key: 'MPN_NoRepeat', value: v });
-    }));
+    m.appendChild(numberRow('num-offer', 'The owner sees at most', 'at a time', function () { return c.offer; }, 1, 20,
+      function (v) { c.offer = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_OfferCount', value: v }); }));
+    m.appendChild(numberRow('num-norepeat', 'Bar repeats of the last', 'orders', function () { return c.norepeat; }, 0, 10,
+      function (v) { c.norepeat = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_NoRepeat', value: v }); }));
 
     m.appendChild(el('h3', '', 'Blocks'));
     m.appendChild(toggleRow('Restricting events stay out of dungeons', !!c.ruleDungeon, function (on) {
@@ -315,12 +404,13 @@
     m.appendChild(toggleRow('Town events need a town or a home', !!c.ruleSense, function (on) {
       c.ruleSense = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Rule|sense', value: on ? 1 : 0 });
     }));
+    // After any of the owner's events nothing new can begin for this many game hours. Scenes count from their end.
+    m.appendChild(numberRow('num-cdglobal', 'Global cooldown', 'hours', function () { return c.cdGlobal; }, 0, 100,
+      function (v) { c.cdGlobal = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_CDGlobal', value: v }); }));
 
     m.appendChild(el('h3', '', 'Owner initiative'));
-    m.appendChild(stepRow('Owner initiative: an urge every', function (v) { return v === 0 ? 'off' : v + ' game h'; },
-      Math.round(c.initiative), 0, 24, function (v) {
-      c.initiative = v; render(); send({ cmd: 'set', key: 'MPN_Initiative', value: v });
-    }));
+    m.appendChild(numberRow('num-initiative', 'Owner initiative: an urge every', 'hours', function () { return c.initiative; }, 0, 24,
+      function (v) { c.initiative = v; }, function (v) { send({ cmd: 'set', key: 'MPN_Initiative', value: v }); }));
     m.appendChild(toggleRow('Quiet in dungeons', !!c.quietDungeon, function (on) {
       c.quietDungeon = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_NoDungeonInitiative', value: on ? 1 : 0 });
     }));
@@ -373,11 +463,12 @@
     }
   }
 
-  // One event: description as the prompt has it, where it starts, status, the switch, the cooldown placeholder.
+  // One event: description as the prompt has it, where it starts, status, the switch, the event's own cooldown.
   function renderCard(m) {
     var raw = find(cardId);
     if (!raw) { screen = 'tab'; render(); return; }
     var e = shown(raw);
+    var id = e.k + '|' + e.n;
     m.appendChild(button('back', 'Back', function () { screen = 'tab'; render(); }));
     var box = el('div', 'card');
     var h = el('h2', '', text(e.n));
@@ -394,23 +485,33 @@
       box.appendChild(el('p', 'quote', text(e.t)));
     }
     box.appendChild(toggleRow('Enabled', !e.off, function (on) {
-      local[e.k + '|' + e.n] = { off: on ? 0 : 1 };
+      setLocal(id, { off: on ? 0 : 1 });
       stale = true;
       render();
       send({ cmd: 'off', kind: e.k, name: e.n, on: on });
     }));
+    // How long the event stays blocked after it happened (a scene: after it ended). The time left is in the status line.
+    box.appendChild(numberRow('num-cd', 'Cooldown', 'days', function () { return e.cd || 0; }, 0, 30,
+      function (v) { setLocal(id, { cd: v }); stale = true; },
+      function (v) { send({ cmd: 'cd', kind: e.k, name: e.n, value: v }); }));
     if (e.c === 'failed') {
       var br = el('div', 'btnrow');
       br.appendChild(button('primary', 'Try again here', function () {
-        local[e.k + '|' + e.n] = { off: 0 };
+        setLocal(id, { off: 0 });
         stale = true;
         render();
         send({ cmd: 'reenable', name: e.n });
       }));
       box.appendChild(br);
     }
+    // Debug, in AI mode only (with the AI off nobody is sent anything to decide on): ask the owner to start this
+    // event here and now. The mod closes the panel and answers nothing - the owner's reaction is the answer.
+    if (S.core.ai) {
+      var tr = el('div', 'btnrow');
+      tr.appendChild(button('', 'Trigger now', function () { send({ cmd: 'trigger', kind: e.k, name: e.n }); }));
+      box.appendChild(tr);
+    }
     m.appendChild(box);
-    m.appendChild(el('p', 'note', 'Cooldown: not in this version yet.'));
   }
 
   // "What the owner sees": the same lists the prompt gets.
@@ -477,6 +578,11 @@
     var key = screen + '|' + tab + '|' + cardId;
     var top = (key === lastKey) ? m.scrollTop : 0;
     lastKey = key;
+    // A number field being typed into when the mod's data arrives must not lose its place: the page is drawn again,
+    // so the field is a new element - remember which one had the focus and give it back, the caret at the end.
+    var af = document.activeElement;
+    var inField = !!(af && af.tagName === 'INPUT' && af.id);
+    var keepId = inField ? af.id : '';
     m.textContent = '';
     // Changed from the panel: the mod works the change out once the game runs again, which is after the panel closes.
     if (stale && S.core.ai) { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
@@ -485,6 +591,16 @@
     else if (tab === 'core') { renderCore(m); }
     else { renderEvents(m, tab); }
     m.scrollTop = top;
+    if (keepId) {
+      var again = findById(m, keepId);
+      if (again && again.focus) {
+        again.mpnBack = true;
+        again.focus();
+        again.mpnBack = false;
+        var end = text(again.value).length;
+        if (again.setSelectionRange) { again.setSelectionRange(end, end); }
+      }
+    }
   }
 
   // What the mod sends, record by record (MPN_UI.psc): no JSON and no escaping travels through Magelight.
@@ -503,13 +619,13 @@
     core = null; seen = null; rows = []; gotChars = 0; badRows = 0;
   };
   // AI mode, owner, Petplay installed, where we are, sample budget, repeat window, two block rules,
-  // initiative hours, quiet in dungeons, story boxes, failed-scene records, build number (gen).
+  // initiative hours, quiet in dungeons, story boxes, failed-scene records, build number (gen), global cooldown hours.
   window.mpnCore = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
     core = { ai: num(f[0]), owner: f[1], petplay: num(f[2]), loc: f[3], offer: num(f[4]), norepeat: num(f[5]),
       ruleDungeon: num(f[6]), ruleSense: num(f[7]), initiative: num(f[8]), quietDungeon: num(f[9]),
-      storyBoxes: num(f[10]), failed: num(f[11]), gen: num(f[12]) };
+      storyBoxes: num(f[10]), failed: num(f[11]), gen: num(f[12]), cdGlobal: num(f[13]) };
     // A newer build already accounts for what the player changed here: the stand-ins are not needed any more.
     if (lastGen === null) {
       lastGen = core.gen;
@@ -528,19 +644,20 @@
       errTotal: num(f[8]), errands: f[9] ? f[9].split(SEP2) : [], errand: f[10], court: f[11], lately: f[12], onPet: f[13] };
   };
   // Event records, several per call: kind, name, state, block code, colour class, reason, status text,
-  // description, where it starts, switched off by the player.
+  // description, where it starts, switched off by the player, own cooldown in game days.
   window.mpnRows = function (arg) {
     var a = String(arg); gotChars += a.length;
     var recs = a.split(SEP2);
     for (var i = 0; i < recs.length; i++) {
       var f = recs[i].split(SEP);
-      if (f.length !== 10) {
+      if (f.length !== 11) {
         badRows++;
-        if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 10: ' + recs[i].slice(0, 160)); }
+        if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 11: ' + recs[i].slice(0, 160)); }
         continue;
       }
       if (f[0] !== low(f[0]) && otherCase === null) { otherCase = f[0]; }
-      rows.push({ k: low(f[0]), n: f[1], s: low(f[2]), c: low(f[3]), cl: low(f[4]), r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]) });
+      rows.push({ k: low(f[0]), n: f[1], s: low(f[2]), c: low(f[3]), cl: low(f[4]), r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]),
+        cd: num(f[10]) });
     }
   };
   // The mod says how many records it sent.
@@ -593,23 +710,34 @@
     main.scrollTop += d;
   }, false);
 
-  // Enter presses the focused button; Escape steps back, and closes the panel from a tab. The mod counts
-  // one close only, whether Magelight also leaves UI mode on Escape or not.
+  // Enter presses the focused button, or leaves a number field (its number is already with the mod - every key was
+  // sent); in a number field Escape only leaves the field; elsewhere Escape steps back, and closes the panel from
+  // a tab. The mod counts one close only, whether Magelight also leaves UI mode on Escape or not.
   document.addEventListener('keydown', function (e) {
     var esc = e.key === 'Escape' || e.keyCode === 27;
+    var f = document.activeElement;
+    var inField = !!(f && f.tagName === 'INPUT');
     if (!S || !S.core) {
       // No data from the mod yet: the frame only - Escape still closes it.
       if (esc) { e.preventDefault(); send({ cmd: 'close' }); }
       return;
     }
     if (!esc && (e.key === 'Enter' || e.keyCode === 13)) {
-      var f = document.activeElement;
-      if (f && f.tagName === 'BUTTON' && !f.disabled) {
+      if (inField) {
+        e.preventDefault();
+        if (f.blur) { f.blur(); }
+        shutField(f);
+      } else if (f && f.tagName === 'BUTTON' && !f.disabled) {
         e.preventDefault();
         f.click();
       }
     } else if (esc) {
       e.preventDefault();
+      // Escape in a number field only leaves the field (the host's on-screen keyboard has an Esc key too): a second
+      // one steps back, as from anywhere else.
+      if (inField && f.blur) { f.blur(); }
+      shutField(f);
+      if (inField) { return; }
       if (screen !== 'tab') { screen = 'tab'; render(); } else { send({ cmd: 'close' }); }
     }
   });

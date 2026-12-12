@@ -174,11 +174,26 @@ function setEventRunning(bool running)
     ; PETPLAY-AI: реальное (секундное) время старта - гейт награды фальстартов (см. MPN_EventRewardDue)
     StorageUtil.SetFloatValue(none, "MPN_EventStartRT", Utility.GetCurrentRealTime())
     eventRunning = true
+    ; PETPLAY-AI (0.16.0): сцена началась - пока она идёт, ядро не пускает
+    ; прочие ивенты владельца (MPN_Blocks: флаг сцены). Здесь только флаг и
+    ; без ключа: ключ называет integration-сторона (MPN_Actions) сразу после
+    ; запуска. Все старты сцен Pet Project и Мотры идут через эту функцию
+    ; (базовый pp_baseEvent.eventStart зовёт её - сверено по строкам .pex)
+    if MPN_AIOn()
+      MPN_Blocks.SceneBegan("", "")
+    endIf
     sendModEvent("dhlp-suspend")
     currentEvent = 0
     lib.stopDCURFollowerComments()
     ;StorageUtil.StringListAdd(none, "current-player-scene", "PetProject", false)
   else
+    ; PETPLAY-AI (0.16.0): сцена кончилась. resetEventState сообщает об этом
+    ; сам - с вердиктом "состоялась" (оттуда стартуют кулдауны); прочие пути
+    ; (отладочный сброс, сцены брака pp_marriageProgression) только гасят
+    ; флаг сцены. Флага не было - вызов ничего не делает
+    if MPN_AIOn()
+      MPN_Blocks.SceneEnded(false)
+    endIf
     sendModEvent("dhlp-resume")
     StorageUtil.SetStringValue(none, "pc_eventName", "")   ; PETPLAY: no stale event name on the Debug page
     eventRunning = false
@@ -260,11 +275,19 @@ function resetEventState(bool isShort = true)
   ; Флаг гасим сразу - иначе он съест награду следующему честному ивенту.
   bool mpnAborted = StorageUtil.GetIntValue(none, "MPN_EventAbort", 0) == 1
   StorageUtil.SetIntValue(none, "MPN_EventAbort", 0)
-  if eventRunning && !mpnAborted && MPN_EventRewardDue()
+  ; PETPLAY-AI (0.16.0): сцена СОСТОЯЛАСЬ = та же правда, что даёт награду:
+  ; шла (eventRunning), не сорвана (флаг выше) и не фальстарт (30 с). С этого
+  ; момента отсчитываются кулдауны сцены - глобальный и её собственный
+  ; (ядро, MPN_Blocks.SceneEnded); фальстарт и срыв только гасят флаг сцены
+  bool mpnCounted = eventRunning && !mpnAborted && MPN_EventRewardDue()
+  if mpnCounted
     pc_DealsQuest pcd = Game.GetFormFromFile(0x00199B4A, "MothrasPetplay.esp") as pc_DealsQuest
     if pcd
       pcd.GiveEventReward(StorageUtil.GetStringValue(none, "pc_eventName", ""))
     endIf
+  endIf
+  if MPN_AIOn()
+    MPN_Blocks.SceneEnded(mpnCounted)
   endIf
   if isShort
     pp_lastShortEvent.setValue(GameDaysPassed.getValue())

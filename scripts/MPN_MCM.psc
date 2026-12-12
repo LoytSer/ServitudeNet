@@ -245,7 +245,8 @@ Function AddBlockedSection()
             String r = StorageUtil.StringListGet(None, sk, i)
             If MPN_Blocks.StState(r) == want
                 If want == "blocked"
-                    AddTextOption("", MPN_Blocks.StName(r) + " - blocked: " + MPN_Blocks.ReasonText(MPN_Blocks.StCode(r)))
+                    ; PETPLAY-AI (0.16.0): причина через ReasonOf - у кулдауна со сроком
+                    AddTextOption("", MPN_Blocks.StName(r) + " - blocked: " + MPN_Blocks.ReasonOf(MPN_Blocks.StKind(r), MPN_Blocks.StName(r), MPN_Blocks.StCode(r)))
                 Else
                     AddTextOption("", MPN_Blocks.StName(r) + " - available, not drawn this time")
                 EndIf

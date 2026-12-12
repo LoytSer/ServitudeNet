@@ -84,6 +84,9 @@ Function OfferDeal(Actor akSpeaker, String asDealName)
         Return
     EndIf
     MPN_Events.SendDealEvent("offered", d.DealName(id), "locked on the pet for twelve hours", akSpeaker, Pet())
+    ; PETPLAY-AI (0.16.0): кулдауны сделки (глобальный и её собственный)
+    ; отсчитываются с момента приказа
+    MPN_Blocks.StartCooldowns("d", d.DealName(id))
     NoteActivity("deal", d.DealName(id))
 EndFunction
 
@@ -219,6 +222,8 @@ Function StartEvent(Actor akSpeaker, String asEventName)
     ; PETPLAY-AI (0.14.0): блок ЯДРА (off/failed/dungeon/sense) - та же
     ; функция, что строит статус в каталоге: блокнутая сцена не в скоупе
     ; и по памяти не запускается
+    ; PETPLAY-AI (0.16.0): ядро отвечает и за занятость сценой (busy), и за
+    ; кулдауны (cooldown) - ниже остались только очереди отложенных стартов
     String core = MPN_Blocks.CoreBlock("e", asEventName, MPN_Blocks.RowTags(row))
     If core != ""
         MPN_Blocks.Trace("e", asEventName, core)
@@ -298,7 +303,11 @@ Function VisitCourt(Actor akSpeaker)
     String core = MPN_Blocks.CoreBlock("c", "Court visit", "town")
     If core != ""
         MPN_Blocks.Trace("c", "Court visit", core)
-        MPN_Events.SendFeedback(MPN_Blocks.Refusal("c", "Court visit", core), akSpeaker, Pet())
+        ; PETPLAY-AI (0.16.0): визит - сцена, и отказ его кулдауна назвал бы её
+        ; именем из каталога ("Court visit"); владельцу она знакома по строке
+        ; Lately и по отказу занятости как "Meeting with the Jarl" - его и
+        ; подставляем (решение пользователя 2026-12-12: текст тот же, что у сцен)
+        MPN_Events.SendFeedback(MPN_Blocks.Refusal("c", "Meeting with the Jarl", core), akSpeaker, Pet())
         Return
     EndIf
     Int h = j9.HoldHere()
@@ -363,6 +372,10 @@ Event OnUpdate()
         String err = j9.DebugStart()
         Actor own = em.spouse
         If err == ""
+            ; PETPLAY-AI (0.16.0): визит к двору - сцена: пока идёт, ничего не
+            ; начинается, кулдауны - с его конца (ключ - строка каталога
+            ; kind "c", имя владельцу - как в истории, "Meeting with the Jarl")
+            MPN_Blocks.SceneBegan("c", "Meeting with the Jarl")
             If own && h >= 0
                 MPN_Events.SendCourtStarted(j9.HoldName(h), own, Pet())
             EndIf
@@ -413,6 +426,14 @@ Event OnUpdate()
             Return
         EndIf
         If em.startEventByName(name, True)
+            ; PETPLAY-AI (0.16.0): сцена идёт - называем ядрю её ключ (флаг
+            ; уже поставил крючок pp_eventManager.setEventRunning): до конца
+            ; сцены не начинается ничего, с конца - кулдауны. Сцена могла
+            ; умереть ещё внутри execute() - мёртвую не объявляем (её снимет
+            ; ветвь смерти на первом «пинке»)
+            If em.eventRunning && !MPN_Events.SlotDead(em, name)
+                MPN_Blocks.SceneBegan("e", name)
+            EndIf
             ; PETPLAY-AI: «the scene begins» объявляем НЕ здесь, а на первом
             ; «пинке» (~5 с): если сцена - фальстарт (квест свернулся, не то
             ; место/время), она к этому моменту уже закроется, и вместо ложного
@@ -473,6 +494,10 @@ Event OnUpdate()
                 StorageUtil.SetIntValue(None, "MPN_EventAbort", 1)
                 em.resetEventState(True)
             EndIf
+            ; PETPLAY-AI (0.16.0): флаг сцены гасим и сами - сцена могла умереть
+            ; внутри execute(), до того как мы назвали её ключ. Кулдаун
+            ; мёртвой сцены не стартует (happened = False)
+            MPN_Blocks.SceneEnded(False)
             mpnEventAnnounceName = ""
             mpnEventAnnounceOwner = None
             mpnEventKickLeft = 0
@@ -545,6 +570,13 @@ Function AssignErrand(Actor akSpeaker, String asErrandType)
         Return
     EndIf
     MPN_Events.SendErrandEvent("assigned", pq.MPN_ErrandAssignedText(), akSpeaker, Pet())
+    ; PETPLAY-AI (0.16.0): кулдауны поручения - с момента выдачи; ключ -
+    ; имя из каталога (нейросеть могла назвать тип не точно, напр. "deliver")
+    String cdName = asErrandType
+    If row != ""
+        cdName = MPN_Blocks.RowName(row)
+    EndIf
+    MPN_Blocks.StartCooldowns("r", cdName)
     NoteActivity("errand", asErrandType)
 EndFunction
 

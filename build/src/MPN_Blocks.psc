@@ -25,23 +25,33 @@ Scriptname MPN_Blocks Hidden
   "MPN_CanOwnScene" (сцены ядра), "MPN_CanErrand", "MPN_CourtOpen" - 1 = в
   категории есть неблокнутое, 0 = действие владельцу не показывается;
 - фейлы: FormList "MPN_Failed|<имя сцены>" (Location-формы, где сцена умерла
-  при старте) + журнал "MPN_FailedLog" ("имя|место|день").
+  при старте) + журнал "MPN_FailedLog" ("имя|место|день");
+- кулдауны (0.16.0, см. секцию "Кулдауны и сцены"): "MPN_CD|<kind>|<name>"
+  (собственный кулдаун ивента, игровых дней; нет ключа = 0 = выкл),
+  "MPN_CDGlobal" (глобальный кулдаун, игровых часов; 0 = выкл),
+  "MPN_CDAt|<kind>|<name>" / "MPN_CDGlobalAt" (игровое время, когда кулдаун
+  начался);
+- сцена (0.16.0): "MPN_SceneOn" (1 = сцена идёт: все ивенты блокнуты),
+  "MPN_SceneKey" ("kind|name" идущей сцены), "MPN_SceneName" (имя для
+  отказов и панели).
 
 kind: d - сделка, e - сцена плагина, o - своя сцена ядра, r - поручение,
 c - визит к двору. state: avail (доступен, выборка ещё не прошла), scope,
 hidden, blocked.
 
 Причины блока. Ядро (CoreBlock): off (выключен игроком), failed (умерла при
-старте в этом месте - до ручного включения), dungeon (правило данжа: тег
-heavy в данже), sense (тег town вне города/дома). Источник: place (механически
-не начнётся), busy (занято), repeat (окно повторов "последние N приказов"),
-off (выключен собственным MCM источника). Код cooldown зарезервирован под
-разрез кулдаунов.
+старте в этом месте - до ручного включения), busy (с 0.16.0: идёт сцена -
+пока она идёт, не начинается ничего), cooldown (0.16.0: не остыл - свой
+кулдаун ивента либо глобальный), dungeon (правило данжа: тег heavy в данже),
+sense (тег town вне города/дома). Источник: place (механически не начнётся),
+busy (занято), repeat (окно повторов "последние N приказов"), off (выключен
+собственным MCM источника).
 
 Ключи настроек (пишет панель Magelight - MPN_UI, с 0.15.0):
 "MPN_Off|<kind>|<name>" (1 = выключен игроком), "MPN_Rule|dungeon" (1 =
 правило данжа включено, по умолчанию 1), "MPN_Rule|sense" (1 = правило
-смысла включено, по умолчанию 1).
+смысла включено, по умолчанию 1); с 0.16.0 - "MPN_CD|<kind>|<name>" (0-30
+игровых дней) и "MPN_CDGlobal" (0-100 игровых часов), оба по умолчанию 0.
 
 РЕГИСТР (уточнено 0.15.2 по исходнику SKSE, skse64/PapyrusStringUtil.cpp).
 Papyrus хранит строки без учёта регистра: побеждает первое написание,
@@ -166,6 +176,9 @@ EndFunction
 ; классу локации ("MPN_LocClass" публикует мост ДО этого вызова: 0 -
 ; город/дом/обычный интерьер, 1 - данж, 2 - wilderness). Первая сработавшая
 ; причина выигрывает - на исход это не влияет, только на диагностику.
+; PETPLAY-AI (0.16.0): добавлены busy (идёт сцена) и cooldown - оба проверяет
+; та же функция, что строит статус, значит действие отказывает тем же текстом,
+; с которым ивент исчез из списков.
 String Function CoreBlock(String kind, String name, String tags) Global
     ; выключен игроком (тумблер панели Magelight, MPN_UI; ключ см. ниже)
     If StorageUtil.GetIntValue(None, "MPN_Off|" + kind + "|" + name, 0) == 1
@@ -174,6 +187,15 @@ String Function CoreBlock(String kind, String name, String tags) Global
     ; сцена умерла при старте в этом месте - до ручного включения
     If FailedHere(name)
         Return "failed"
+    EndIf
+    ; PETPLAY-AI (0.16.0): идёт сцена - не начинается ничего (решение
+    ; пользователя): ни сделка, ни поручение, ни вторая сцена
+    If SceneOn()
+        Return "busy"
+    EndIf
+    ; PETPLAY-AI (0.16.0): кулдаун ивента либо глобальный ещё не истёк
+    If CdLeft(kind, name) > 0.0
+        Return "cooldown"
     EndIf
     Int locClass = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
     ; правило данжа: сильно ограничивающие ивенты не мешают игроку в данже
@@ -209,15 +231,58 @@ String Function ReasonText(String code) Global
     Return "not available"
 EndFunction
 
+; Причина словами для интерфейса, а для кулдауна - со сроком: пока блокует
+; глобальный кулдаун, говорим "глобальный" (иначе игрок ищет слайдер ивента).
+; PETPLAY-AI (0.16.0).
+String Function ReasonOf(String kind, String name, String code) Global
+    If code == "cooldown"
+        If CdByGlobal(kind, name)
+            Return "global cooldown - back in " + CdWhen(kind, name)
+        EndIf
+        Return "on cooldown - back in " + CdWhen(kind, name)
+    ElseIf code == "busy" && SceneOn()
+        Return "the '" + SceneName() + "' scene is still going on"
+    EndIf
+    Return ReasonText(code)
+EndFunction
+
 ; Честный отказ владельцу при причине ЯДРА. Тексты согласованы с
 ; пользователем (2026-12-10). Принцип пользователя: владелец понимает
 ; ХАРАКТЕР блока - временный ("потом") или жёсткий ("системный") - и никогда
 ; не слышит про игрока (нет путаницы между игроком и персонажем игрока).
 ; Для dungeon/sense - прежние отказы гейта локации дословно; для cooldown
-; (разрез кулдаунов) - отказ вида "было недавно, вернётся позже".
+; - "было недавно, вернётся через N" (срок); для busy - "идёт такая-то сцена,
+; дай ей кончиться" (0.16.0). Тексты cooldown и busy согласованы с
+; пользователем 2026-12-12: визит к двору (kind "c") получает текст СЦЕНЫ -
+; двор тоже сцена; в refusal для kind "c" имя передаёт MPN_Actions.VisitCourt
+; ("Meeting with the Jarl" - как владелец знает его по строке Lately).
 String Function Refusal(String kind, String name, String code) Global
     If code == "failed"
         Return "The '" + name + "' scene found no footing in this place before - it is off the table here. Try another scene, or have your way with your pet."
+    ElseIf code == "busy"
+        String scene = SceneName()
+        If scene == ""
+            scene = "scene"
+        EndIf
+        If kind == "d"
+            Return "No deal while '" + scene + "' is still going on - it can wait until the scene is over."
+        ElseIf kind == "r"
+            Return "No errand while '" + scene + "' is still going on - your pet is not yours to send off until it is over."
+        EndIf
+        ; сцена плагина, своя сцена ядра и визит к двору - один текст (двор
+        ; тоже сцена - решение пользователя 2026-12-12)
+        Return "No second scene while '" + scene + "' is still going on - let it finish first."
+    ElseIf code == "cooldown"
+        String when = CdWhen(kind, name)
+        If CdByGlobal(kind, name)
+            Return "Nothing new begins between you two just yet - your pet has had their fill of late. The next deal, errand or scene can start in " + when + "; your words are always yours."
+        ElseIf kind == "d"
+            Return "The deal '" + name + "' was made not long ago - it comes round again in " + when + ". Reach for something else this time."
+        ElseIf kind == "r"
+            Return "The '" + name + "' errand was given not long ago - it comes round again in " + when + ". Reach for something else this time."
+        EndIf
+        ; сцены и визит к двору - один текст (решение пользователя 2026-12-12)
+        Return "The '" + name + "' scene was held not long ago - it comes round again in " + when + ". Reach for something else this time."
     ElseIf code == "off"
         If kind == "d"
             Return "The deal '" + name + "' is closed to you - it is not yours to make. Reach for something else this time."
@@ -470,6 +535,27 @@ Bool Function StatusBlocked(String kinds, String name, String key = "") Global
     Return False
 EndFunction
 
+; Есть ли ивент с этим именем в строках статуса - в любом состоянии.
+; False = строки нет, значит имени нет в текущем каталоге владельца.
+Bool Function StatusHas(String kinds, String name, String key = "") Global
+    If name == ""
+        Return False
+    EndIf
+    If key == ""
+        key = LiveKey()
+    EndIf
+    Int n = StorageUtil.StringListCount(None, key)
+    Int i = 0
+    While i < n
+        String r = StorageUtil.StringListGet(None, key, i)
+        If KindMatch(kinds, StKind(r)) && StName(r) == name
+            Return True
+        EndIf
+        i += 1
+    EndWhile
+    Return False
+EndFunction
+
 ; Диагностика (0.15.2): сколько ивентов блокнуто и по каким кодам - одна
 ; строка вида "place 3, failed 1" ("" = блокнутых нет). Код, которого ядро
 ; не знает, виден как есть - так в логе заметно всё, что блокирует лишнее.
@@ -691,4 +777,201 @@ Bool Function ReenableFailed(String name) Global
     EndIf
     Debug.Trace("[Petplay AI] scene '" + name + "' re-enabled here (" + here.GetName() + ")")
     Return True
+EndFunction
+
+; ===========================================================================
+; Кулдауны и сцены (0.16.0, ядро) - постановка пользователя 2026-12-12.
+;
+; Два кулдауна, оба в ИГРОВОМ времени (Utility.GetCurrentGameTime - дни):
+; - ГЛОБАЛЬНЫЙ (слайдер Core, "MPN_CDGlobal", 0-100 ч): после ивента
+;   владельца блокирует ВСЁ, пока не истечёт;
+; - СОБСТВЕННЫЙ ивента (слайдер в карточке, "MPN_CD|kind|name", 0-30 дней):
+;   блокирует только этот ивент.
+; 0 = кулдауна нет (по умолчанию оба 0 - поведение как до 0.16.0).
+;
+; КОГДА кулдаун начинается: у сделки и поручения - в момент приказа (сделка
+; надета, поручение выдано); у СЦЕНЫ - когда она КОНЧИЛАСЬ (сцена идёт часами,
+; кулдаун считается от её конца - постановка пользователя). Фальстарт и
+; сорванная сцена кулдаун не запускают: их состоявшимися не считает и награда
+; за ивент (30 с реального времени - гейт награды менеджера событий Pet
+; Project, MPN_EventRewardDue).
+;
+; Хранится МОМЕНТ СТАРТА кулдауна ("MPN_CDAt|kind|name" / "MPN_CDGlobalAt"),
+; а не момент конца: игрок сдвинул слайдер - остаток пересчитался сразу,
+; 0 снял кулдаун тут же.
+;
+; СЦЕНА ИДЁТ ("MPN_SceneOn"): пока идёт любая сцена, не начинается ни один
+; ивент (CoreBlock -> busy) - постановка пользователя. Ядро не знает, что
+; такое сцена: источник ставит флаг в момент старта (SceneBegan) и снимает в
+; момент конца (SceneEnded). key - "kind|name" ивента каталога; "" = сцена не
+; из приказов владельца (чужая) - флаг стоит, кулдаун не копится.
+; ===========================================================================
+
+; --- настройки ---
+
+; Ключ собственного кулдауна ивента (имя зарезервировано с 0.14.0).
+String Function CdKey(String kind, String name) Global
+    Return "MPN_CD|" + kind + "|" + name
+EndFunction
+
+; Собственный кулдаун ивента в игровых днях (0 = нет).
+Int Function CdDays(String kind, String name) Global
+    Return StorageUtil.GetIntValue(None, CdKey(kind, name), 0)
+EndFunction
+
+Function SetCdDays(String kind, String name, Int days) Global
+    If days <= 0
+        StorageUtil.UnSetIntValue(None, CdKey(kind, name))
+    Else
+        StorageUtil.SetIntValue(None, CdKey(kind, name), days)
+    EndIf
+EndFunction
+
+; Глобальный кулдаун в игровых часах (0 = нет).
+Int Function CdGlobal() Global
+    Return StorageUtil.GetIntValue(None, "MPN_CDGlobal", 0)
+EndFunction
+
+Function SetCdGlobal(Int hours) Global
+    If hours <= 0
+        StorageUtil.UnSetIntValue(None, "MPN_CDGlobal")
+    Else
+        StorageUtil.SetIntValue(None, "MPN_CDGlobal", hours)
+    EndIf
+EndFunction
+
+; --- состояние ---
+
+; Кулдауны начались СЕЙЧАС (зовёт integration-сторона в момент приказа либо
+; честного конца сцены). Записывает только то, что включено: выключенные
+; (0) кулдауны ключей не оставляют.
+Function StartCooldowns(String kind, String name) Global
+    Float now = Utility.GetCurrentGameTime()
+    Bool any = False
+    If name != "" && CdDays(kind, name) > 0
+        StorageUtil.SetFloatValue(None, "MPN_CDAt|" + kind + "|" + name, now)
+        any = True
+    EndIf
+    If CdGlobal() > 0
+        StorageUtil.SetFloatValue(None, "MPN_CDGlobalAt", now)
+        any = True
+    EndIf
+    If any
+        Debug.Trace("[Petplay AI] cooldown started after " + kind + "|" + name + ": own " + CdDays(kind, name) + " days, global " + CdGlobal() + " h")
+    EndIf
+EndFunction
+
+; Остаток собственного кулдауна в днях. 0 = кулдауна нет, он истёк или метки
+; старта нет (кулдаун включили уже после ивента - задним числом не действует).
+Float Function CdOwnLeft(String kind, String name) Global
+    Int days = CdDays(kind, name)
+    If days <= 0 || name == ""
+        Return 0.0
+    EndIf
+    Float at = StorageUtil.GetFloatValue(None, "MPN_CDAt|" + kind + "|" + name, -1.0)
+    If at < 0.0
+        Return 0.0
+    EndIf
+    Float left = (days as Float) - (Utility.GetCurrentGameTime() - at)
+    If left < 0.0
+        Return 0.0
+    EndIf
+    Return left
+EndFunction
+
+; Остаток глобального кулдауна в днях (0 = нет).
+Float Function CdGlobalLeft() Global
+    Int hours = CdGlobal()
+    If hours <= 0
+        Return 0.0
+    EndIf
+    Float at = StorageUtil.GetFloatValue(None, "MPN_CDGlobalAt", -1.0)
+    If at < 0.0
+        Return 0.0
+    EndIf
+    Float left = (hours as Float) / 24.0 - (Utility.GetCurrentGameTime() - at)
+    If left < 0.0
+        Return 0.0
+    EndIf
+    Return left
+EndFunction
+
+; Сколько игровых дней ивент ещё блокнут кулдауном - своим либо глобальным,
+; что дольше. 0 = кулдауна нет (проверяет CoreBlock). Быстрый выход при двух
+; выключенных кулдаунах: CoreBlock зовётся на каждый ивент каждый тик.
+Float Function CdLeft(String kind, String name) Global
+    If CdDays(kind, name) <= 0 && CdGlobal() <= 0
+        Return 0.0
+    EndIf
+    Float own = CdOwnLeft(kind, name)
+    Float glob = CdGlobalLeft()
+    If glob > own
+        Return glob
+    EndIf
+    Return own
+EndFunction
+
+; Блокует ли именно глобальный кулдаун (его остаток не меньше собственного) -
+; от этого зависит текст: игроку понятно, какой слайдер крутить.
+Bool Function CdByGlobal(String kind, String name) Global
+    Return CdGlobalLeft() >= CdOwnLeft(kind, name)
+EndFunction
+
+; Срок словами: "3 days" / "1 day" / "12 h" (вверх до целого; меньше часа -
+; "1 h"). Для отказов владельцу и для панели.
+String Function CdWhen(String kind, String name) Global
+    Float h = CdLeft(kind, name) * 24.0
+    If h >= 47.5
+        Return ((Math.Ceiling(h / 24.0) as Int) as String) + " days"
+    ElseIf h >= 23.5
+        Return "1 day"
+    EndIf
+    Return ((Math.Ceiling(h) as Int) as String) + " h"
+EndFunction
+
+; --- сцена идёт ---
+
+; Идёт ли прямо сейчас сцена (сцен плагина, визит к двору, собственная
+; сцена ядра - ядро знает только флаг).
+Bool Function SceneOn() Global
+    Return StorageUtil.GetIntValue(None, "MPN_SceneOn", 0) == 1
+EndFunction
+
+; Имя идущей сцены - для отказов владельцу и карточек панели.
+String Function SceneName() Global
+    Return StorageUtil.GetStringValue(None, "MPN_SceneName", "")
+EndFunction
+
+; Сцена началась (зовёт источник в момент старта). key - "kind|name" ивента
+; каталога, name - как её звать владельцу; оба пустые - сцена без ключа
+; (см. шапку секции). Повторный вызов перезаписывает: для сцен и визита к
+; двору Mothra's Petplay флаг ставит крючок менеджера событий Pet Project
+; (setEventRunning), а MPN_Actions следом называет ключ.
+Function SceneBegan(String key, String name) Global
+    StorageUtil.SetIntValue(None, "MPN_SceneOn", 1)
+    StorageUtil.SetStringValue(None, "MPN_SceneKey", key)
+    StorageUtil.SetStringValue(None, "MPN_SceneName", name)
+    If key != ""
+        Debug.Trace("[Petplay AI] scene on: " + key)
+    EndIf
+EndFunction
+
+; Сцена кончилась. happened = состоялась (не фальстарт и не срыв): кулдауны -
+; глобальный и её собственный - начинаются СЕЙЧАС. Фальстарт, срыв и чужая
+; сцена (без ключа) только гасят флаг. Вызов без стоящего флага ничего не
+; делает - устаревший ключ не сработает.
+Function SceneEnded(Bool happened) Global
+    If !SceneOn()
+        Return
+    EndIf
+    String key = StorageUtil.GetStringValue(None, "MPN_SceneKey", "")
+    StorageUtil.UnSetIntValue(None, "MPN_SceneOn")
+    StorageUtil.UnSetStringValue(None, "MPN_SceneKey")
+    StorageUtil.UnSetStringValue(None, "MPN_SceneName")
+    If happened && key != ""
+        StartCooldowns(Field(key, 0), Field(key, 1))
+    EndIf
+    If key != ""
+        Debug.Trace("[Petplay AI] scene off: " + key + " (counted " + happened + ")")
+    EndIf
 EndFunction

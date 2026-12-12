@@ -28,7 +28,19 @@ Object.defineProperty(El.prototype, 'textContent', {
 El.prototype.appendChild = function (c) { this.children.push(c); return c; };
 El.prototype.addEventListener = function (n, f) { (this.listeners[n] = this.listeners[n] || []).push(f); };
 El.prototype.setAttribute = function (k, v) { this.attrs[k] = v; };
-El.prototype.fire = function (n) { (this.listeners[n] || []).forEach(function (f) { f({ preventDefault: function () {} }); }); };
+// As in a browser: a click gives the element the focus; the script can focus a field and leave it; both tell the field.
+El.prototype.focus = function () {
+  doc.activeElement = this;
+  (this.listeners.focus || []).forEach(function (f) { f({ preventDefault: function () {} }); });
+};
+El.prototype.blur = function () {
+  (this.listeners.blur || []).forEach(function (f) { f({ preventDefault: function () {} }); });
+  if (doc.activeElement === this) { doc.activeElement = null; }
+};
+El.prototype.fire = function (n) {
+  if (n === 'click') { doc.activeElement = this; }
+  (this.listeners[n] || []).forEach(function (f) { f({ preventDefault: function () {} }); });
+};
 
 var byId = {};
 ['panel', 'legend', 'main', 'tab-core', 'tab-mp', 'tab-own', 'close', 'fontMinus', 'fontPlus'].forEach(function (id) {
@@ -40,14 +52,15 @@ var byId = {};
 var sent = [];
 var logs = [];
 var docKeys = {};
+var doc = {
+  createElement: function (t) { return new El(t); },
+  getElementById: function (id) { return byId[id]; },
+  addEventListener: function (n, f) { (docKeys[n] = docKeys[n] || []).push(f); },
+  documentElement: { style: {} },
+  activeElement: null
+};
 var sandbox = {
-  document: {
-    createElement: function (t) { return new El(t); },
-    getElementById: function (id) { return byId[id]; },
-    addEventListener: function (n, f) { (docKeys[n] = docKeys[n] || []).push(f); },
-    documentElement: { style: {} },
-    activeElement: null
-  },
+  document: doc,
   console: { warn: function (m) { logs.push(String(m)); } },
   JSON: JSON, Date: Date, String: String, parseInt: parseInt, Math: Math,
   setInterval: function () {},
@@ -57,6 +70,8 @@ var sandbox = {
 };
 sandbox.window = sandbox;
 
+// The page's script runs once, as in the game. (It used to run twice here: the first copy never got data and its
+// key handler answered every Escape with a "close" - an extra command a real page never sends.)
 new Function('window', 'document', 'console', 'JSON', 'Date', 'String', 'parseInt', 'Math', 'setInterval', 'getComputedStyle', script)(
   sandbox, sandbox.document, sandbox.console, JSON, Date, String, parseInt, Math, sandbox.setInterval, sandbox.getComputedStyle);
 
@@ -64,16 +79,14 @@ function pressKey(key, keyCode) {
   (docKeys.keydown || []).forEach(function (f) { f({ key: key, keyCode: keyCode, preventDefault: function () {} }); });
 }
 
-new Function('window', 'document', 'console', 'JSON', 'Date', 'String', 'parseInt', 'Math', 'setInterval', 'getComputedStyle', script)(
-  sandbox, sandbox.document, sandbox.console, JSON, Date, String, parseInt, Math, sandbox.setInterval, sandbox.getComputedStyle);
-
-// One push of data, as MPN_UI.PushOnce sends it.
-function push(gen, rows, ai) {
+// One push of data, as MPN_UI.PushOnce sends it. cdGlobal: the global cooldown in game hours (the 14th core field).
+function push(gen, rows, ai, cdGlobal) {
   sandbox.mpnBegin();
-  sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '1', '0', '0', String(gen)].join(SEP));
+  sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '1', '0', '0', String(gen),
+    String(cdGlobal === undefined ? 0 : cdGlobal)].join(SEP));
   sandbox.mpnSeen(['3', '3', ['Gag - a', 'Ask - b', 'Bondage - c'].join(SEP2), '', '2', '2', ['Walkies - a', 'A night on display - b'].join(SEP2),
     '1', '1', ['Delivery - a'], '', '', 'the Gag deal (1 h ago)', 'none'].join(SEP));
-  var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off].join(SEP); });
+  var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off, r.cd || '0'].join(SEP); });
   if (batch.length > 3) { sandbox.mpnRows(batch.slice(0, 3).join(SEP2)); }
   if (batch.length > 0) { sandbox.mpnRows(batch.slice(3).join(SEP2)); }
   sandbox.mpnEnd(String(rows.length));
@@ -139,6 +152,44 @@ function buttonByText(t) { return findIn(function (x) { return x.tagName === 'BU
 function switchOf(label) {
   var row = findIn(function (x) { return x.className === 'row' && x.children[0].className === 'lab' && x.children[0].textContent === label; });
   return row ? row.children[1] : null;
+}
+// The number field of a row, and the unit standing to its right. Typing into it the way a keyboard does it: the click
+// gives the focus (and empties the field), each key an "input" and a "keyup".
+function numField(label) { var w = switchOf(label); return w && w.className === 'numwrap' ? w.children[0] : null; }
+function unitOf(label) { return switchOf(label).children[1].textContent; }
+function typeInto(label, v) {
+  var f = numField(label);
+  f.fire('click');
+  f.value = v;
+  f.fire('input');
+  f.fire('keyup');
+  return f;
+}
+function key(label, v) {
+  var f = numField(label);
+  f.value = v;
+  f.fire('input');
+  f.fire('keyup');
+  return f;
+}
+function sentCount(cmd) { return sent.filter(function (s) { return s.cmd === cmd; }).length; }
+function numberRows() {
+  var out = [];
+  (function walk(x) {
+    if (x.className === 'row' && x.children[1] && x.children[1].className === 'numwrap') {
+      out.push([x.children[0].textContent, x.children[1].children[0].value, x.children[1].children[1].textContent]);
+    }
+    x.children.forEach(walk);
+  })(byId.main);
+  return out;
+}
+function stepButtons() {
+  var out = [];
+  (function walk(x) {
+    if (x.tagName === 'BUTTON' && /^[-+]\d*$/.test(x.textContent)) { out.push(x.textContent); }
+    x.children.forEach(walk);
+  })(byId.main);
+  return out;
 }
 var LISTS = "In the owner's lists";
 var DRAWN = 'Not drawn this time';
@@ -241,7 +292,7 @@ check('the page log names the kinds as they arrived (lower-cased)', endLog().ind
 sandbox.mpnBegin();
 sandbox.mpnRows(['d', 'Gag', 'scope'].join(SEP));
 sandbox.mpnEnd('1');
-check('a short record is dropped and logged', [lastSent('state').bad, logs[logs.length - 2].indexOf('3 fields instead of 10') >= 0], [1, true]);
+check('a short record is dropped and logged', [lastSent('state').bad, logs[logs.length - 2].indexOf('3 fields instead of 11') >= 0], [1, true]);
 
 console.log('6. the mod opens the panel again: start on the tabs, not on a card left open');
 push(7, upper(ROWS));
@@ -252,6 +303,150 @@ sandbox.mpnOpen();
 check('mpnOpen: back on the tab, every event there', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Walkies', 'Delivery', 'Court visit']);
 pressKey('Escape', 27);
 check('on a tab: Escape asks the mod to close', lastSent('close'), { cmd: 'close' });
+
+console.log('7. cooldowns: the global one on Core (0-100 game hours), the event\'s own one on its card (0-30 game days)');
+var cd = copy(ROWS);
+cd[1].cd = '3';                                                     // Ask: its own cooldown is 3 days
+cd[0].s = 'blocked'; cd[0].c = 'cooldown'; cd[0].cl = 'r'; cd[0].r = 'on cooldown - back in 3 days';   // Gag: on its cooldown
+push(8, cd, 1, 24);
+byId['tab-core'].fire('click');
+check('core: the global cooldown is a number field, with "hours" to its right',
+  [!!numField('Global cooldown'), numField('Global cooldown').value, unitOf('Global cooldown')], [true, '24', 'hours']);
+typeInto('Global cooldown', '36');
+check('core: the typed number went to the mod', lastSent('set'), { cmd: 'set', key: 'MPN_CDGlobal', value: 36 });
+check('core: the field shows what was typed, without waiting for the mod', numField('Global cooldown').value, '36');
+push(8, cd, 1, 36);
+check('core: the lists are marked to catch up when the page is drawn again', texts(byId.main, 'stale'), [STALE]);
+byId['tab-mp'].fire('click');
+check('tab: within its group an event on its cooldown sorts after the available ones and says how long is left',
+  [texts(byId.main, 'ev-n'), texts(byId.main, 'ev-s')], [['Ask', 'Gag', 'Walkies', 'Delivery', 'Court visit'],
+    [DRAWN, 'On cooldown - back in 3 days', 'Needs a town or a home', LISTS, 'It does not begin here']]);
+check('tab: it has the colour of a block that clears by itself', tile('Gag').className, 'ev r');
+tile('Ask').fire('click');
+check('card: the cooldown of the event is a number field, with "days" to its right',
+  [!!numField('Cooldown'), numField('Cooldown').value, unitOf('Cooldown')], [true, '3', 'days']);
+typeInto('Cooldown', '4');
+check('card: the typed number went to the mod as command cd (kind in lower case, the name untouched)', lastSent('cd'), { cmd: 'cd', kind: 'd', name: 'Ask', value: 4 });
+check('card: the field shows what was typed', numField('Cooldown').value, '4');
+check('card: the event\'s own state is still the mod\'s (only the cooldown was touched)',
+  findIn(function (x) { return x.className.split(' ').indexOf('chip') >= 0; }).textContent, DRAWN);
+push(8, cd, 1, 36);
+check('card: the lists are marked to catch up when the page is drawn again', texts(byId.main, 'stale'), [STALE]);
+buttonByText('Back').fire('click');
+check('tab: the tile keeps the mod\'s state - whether the cooldown blocks is the mod\'s to say', tile('Ask').className, 'ev y');
+tile('Gag').fire('click');
+check('card of an event on its cooldown: the status line carries the time', byId.main.textContent.indexOf('On cooldown - back in 3 days') >= 0, true);
+check('card: no placeholder text is left', byId.main.textContent.indexOf('not in this version') < 0, true);
+var one = copy(cd);
+one[1].cd = '1';
+push(9, one);
+byId['tab-mp'].fire('click');
+tile('Ask').fire('click');
+check('a newer build brings the mod\'s values', numField('Cooldown').value, '1');
+var zero = copy(cd);
+zero[1].cd = '0';
+push(10, zero);
+byId['tab-mp'].fire('click');
+tile('Ask').fire('click');
+check('card: no cooldown is shown as 0', numField('Cooldown').value, '0');
+check('card: no - or + buttons are left on the panel', stepButtons(), []);
+check('no stepper styles are left in the page', html.indexOf('.stepper') >= 0, false);
+
+console.log('8. a number field: typed on the keyboard, kept inside its range, never lost');
+push(11, upper(ROWS), 1, 24);
+byId['tab-core'].fire('click');
+check('core: every number setting is a field with a unit to its right', numberRows(),
+  [['The owner sees at most', '5', 'at a time'], ['Bar repeats of the last', '0', 'orders'], ['Global cooldown', '24', 'hours'],
+    ['Owner initiative: an urge every', '4', 'hours']]);
+check('core: no - or + buttons', stepButtons(), []);
+check('the page styles the field and the unit', [html.indexOf('input.num {') >= 0, html.indexOf('.unit {') >= 0], [true, true]);
+check('the field asks the host\'s on-screen keyboard for the pad of digits, and "Done" for its Enter key',
+  [numField('Global cooldown').attrs.inputmode, numField('Global cooldown').attrs.enterkeyhint,
+    numField('The owner sees at most').attrs.inputmode, numField('Owner initiative: an urge every').attrs.inputmode],
+  ['numeric', 'done', 'numeric', 'numeric']);
+var sets = sentCount('set');
+var g = numField('Global cooldown');
+g.fire('click');
+check('a click empties the field and keeps the old value as its placeholder; the click itself sends nothing', [g.value, g.placeholder, sentCount('set') - sets], ['', '24', 0]);
+g.fire('click');
+check('a second click changes nothing', [g.value, g.placeholder, sentCount('set') - sets], ['', '24', 0]);
+g.blur();
+check('left without typing: the old value stands, nothing is sent', [g.value, g.placeholder, sentCount('set') - sets], ['24', '', 0]);
+g.focus();
+check('the focus alone (as from Tab) starts a new number too', [g.value, g.placeholder], ['', '24']);
+key('Global cooldown', '1');
+check('each key reaches the mod at once: "1"', lastSent('set'), { cmd: 'set', key: 'MPN_CDGlobal', value: 1 });
+key('Global cooldown', '12');
+check('..."12" (keyup repeats the input, but is not sent twice)', [lastSent('set').value, sentCount('set') - sets], [12, 2]);
+key('Global cooldown', '1a2');
+check('only digits count: "1a2" reads 12 - and is not sent again', [g.value, sentCount('set') - sets], ['12', 2]);
+key('Global cooldown', '007');
+check('leading zeros go: "007" reads 7', [g.value, lastSent('set').value], ['7', 7]);
+key('Global cooldown', '150');
+check('above the range it is cut to the top: "150" reads 100', [g.value, lastSent('set').value, g.maxLength], ['100', 100, 3]);
+key('Global cooldown', '');
+check('deleted to nothing means the bottom of the range: "" sends 0, and the field says so faintly', [g.value, lastSent('set').value, g.placeholder], ['', 0, '0']);
+sets = sentCount('set');
+pressKey('Enter', 13);
+check('Enter leaves the field and sends nothing more; an emptied field shows the number it means', [doc.activeElement, g.value, g.placeholder, sentCount('set') - sets], [null, '0', '', 0]);
+typeInto('The owner sees at most', '0');
+check('a range that starts at 1: "0" reads 1', [numField('The owner sees at most').value, lastSent('set')], ['1', { cmd: 'set', key: 'MPN_OfferCount', value: 1 }]);
+typeInto('Bar repeats of the last', '3');
+check('the repeat window is typed too', lastSent('set'), { cmd: 'set', key: 'MPN_NoRepeat', value: 3 });
+typeInto('Owner initiative: an urge every', '8');
+check('and the initiative', [lastSent('set'), numField('Owner initiative: an urge every').value], [{ cmd: 'set', key: 'MPN_Initiative', value: 8 }, '8']);
+typeInto('Global cooldown', '3');
+push(12, upper(ROWS), 1, 3);
+check('data from the mod arriving while the field has the focus: the page is drawn again, the field keeps the focus and the typed number',
+  [doc.activeElement && doc.activeElement.tagName, doc.activeElement && doc.activeElement.id, numField('Global cooldown').value], ['INPUT', 'num-cdglobal', '3']);
+check('...the focus given back is not taken for a new click into the field (the number is not cleared), and nothing is left armed',
+  [numField('Global cooldown').value, numField('Global cooldown').placeholder || '', numField('Global cooldown').mpnBack, sentCount('set') - sets], ['3', '', false, 4]);
+key('Global cooldown', '36');
+check('...and typing goes on from there', lastSent('set'), { cmd: 'set', key: 'MPN_CDGlobal', value: 36 });
+byId['tab-mp'].fire('click');
+tile('Ask').fire('click');
+typeInto('Cooldown', '35');
+check('days are cut at 30: "35" reads 30', [numField('Cooldown').value, lastSent('cd').value], ['30', 30]);
+var closes = sentCount('close');
+pressKey('Escape', 27);
+check('Escape in a number field only leaves the field: the card stays, nothing is closed, the typed number is already with the mod',
+  [doc.activeElement, !!tile('Ask'), !!numField('Cooldown'), sentCount('close') - closes, lastSent('cd').value], [null, false, true, 0, 30]);
+pressKey('Escape', 27);
+check('a second Escape steps back to the tab', [doc.activeElement, !!tile('Ask'), sentCount('close') - closes], [null, true, 0]);
+pressKey('Escape', 27);
+check('on the tab: Escape asks the mod to close', lastSent('close'), { cmd: 'close' });
+byId['tab-core'].fire('click');
+typeInto('The owner sees at most', '6');
+pressKey('Escape', 27);
+check('on a tab too: Escape in a field leaves the field and does not close the panel',
+  [doc.activeElement, numField('The owner sees at most').value, sentCount('close') - closes], [null, '6', 1]);
+
+console.log('9. "Trigger now": the card of every event can ask the owner to start it here and now (debug)');
+push(20, upper(ROWS), 1, 0);
+byId['tab-mp'].fire('click');
+tile('Ask').fire('click');
+var trig = buttonByText('Trigger now');
+check('card: the button is there, whatever the state of the event', !!trig, true);
+trig.fire('click');
+check('sent: trigger (kind in lower case, the name untouched)', lastSent('trigger'), { cmd: 'trigger', kind: 'd', name: 'Ask' });
+check('the page changes nothing itself: the mod closes the panel, the owner\'s reaction is the answer',
+  [!!numField('Cooldown'), !!buttonByText('Trigger now'), byId.main.textContent.indexOf('catch up') >= 0], [true, true, false]);
+var trigCards = [];
+['Walkies', 'Court visit', 'Delivery'].forEach(function (n) {
+  buttonByText('Back').fire('click');
+  tile(n).fire('click');
+  buttonByText('Trigger now').fire('click');
+  trigCards.push(lastSent('trigger'));
+});
+check('scenes, the court visit and errands too', trigCards,
+  [{ cmd: 'trigger', kind: 'e', name: 'Walkies' }, { cmd: 'trigger', kind: 'c', name: 'Court visit' }, { cmd: 'trigger', kind: 'r', name: 'Delivery' }]);
+byId['tab-own'].fire('click');
+tile('A night on display').fire('click');
+buttonByText('Trigger now').fire('click');
+check('and the core\'s own scene', lastSent('trigger'), { cmd: 'trigger', kind: 'o', name: 'A night on display' });
+push(21, copy(ROWS), 0, 0);
+check('AI off: nobody is sent anything to decide on - no button, and nothing more is asked',
+  [!!buttonByText('Trigger now'), lastSent('trigger').name], [false, 'A night on display']);
 
 console.log('\nRESULT: ' + (fails === 0 ? 'all passed' : fails + ' FAILED'));
 process.exit(fails === 0 ? 0 : 1);

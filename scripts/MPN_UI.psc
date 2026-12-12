@@ -4,8 +4,13 @@ MPN_Quest; свою сессию (регистрации, клавишу) зав
 
 Что делает игрок в панели: видит каждый ивент с состоянием (в скоупе /
 скрыт / блокнут - и почему), выключает и включает ивенты, снимает фейл
-сцены в текущем месте, меняет общие настройки и смотрит "what the owner
-sees" - те списки, что уходят в промпт 0350.
+сцены в текущем месте, ставит кулдауны - глобальный (вкладка Core, 0-100
+игровых часов) и собственный у каждого ивента (карточка, 0-30 игровых дней;
+с 0.16.0), меняет общие настройки и смотрит "what the owner sees" - те
+списки, что уходят в промпт 0350. Для отладки (с 0.16.2) карточка каждого
+ивента имеет кнопку "Trigger now": вызвать ивент руками - панель
+закрывается, а владельцу уходит та же прямая наррация, какую игрок мог бы
+написать сам ("владелец решает начать ивент"); делает мост (MPN_ArmTrigger).
 
 Magelight - МЯГКАЯ зависимость (решение пользователя): без плагина все
 обращения к Magelight стоят за SKSE.GetPluginVersion, клавиша показывает
@@ -55,9 +60,19 @@ refresh) - она же лежит на вкладке Core.
 сравнениями вкладки панели оставались пустыми при 55 полученных записях.
 
 Страница -> игра: window.mpnCmd(json) -> ModEvent Magelight_JS_mpnCmd
-(strArg = json, numArg = view). Команды: close, off, set, ai, redraw,
-reenable, reenableAll, refresh (повторить посылку), state - подтверждение
-приёма (только в лог).
+(strArg = json, numArg = view). Команды: close, off, set, cd, ai, redraw,
+reenable, reenableAll, trigger, refresh (повторить посылку), state - подтверждение
+приёма (только в лог). "cd" (0.16.0) - собственный кулдаун ивента: kind, name,
+value (игровые дни 0-30, 0 = выкл); глобальный кулдаун - команда "set" с ключом
+MPN_CDGlobal (игровые часы 0-100). Обе настройки меняют статусы - их, как
+прочее, пересчитает тик моста после закрытия панели. С 0.16.1 все числовые
+настройки панель принимает полем ввода и шлёт каждым нажатием клавиши (чтобы
+введённое не потерялось при закрытии панели), поэтому после "cd" и числовых
+"set" (OfferCount, NoRepeat, CDGlobal, Initiative) ответная посылка списков
+НЕ идёт: страница перерисовалась бы посреди ввода, и поле потеряло бы фокус.
+"trigger" (0.16.2) - вызвать ивент (kind, name): имя сверяется со списком
+статусов, мост вооружает вызов, панель закрывается, тик моста через секунду
+доставляет наррацию владельцу. Ответной посылки нет - панель уже закрыта.
 
 Связь проверяется на каждой загрузке: EvalAsync выполняет скрипт на
 странице, ответ приходит событием Magelight_JSResult (или Magelight_JSError)
@@ -327,15 +342,24 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
     String name = SkyrimNetApi.GetJsonString(asPayload, "name", "")
     Bool on = SkyrimNetApi.GetJsonBool(asPayload, "on", True)
     Bool changes = False     ; команда меняет статусы или списки владельца
+    Bool typed = False       ; PETPLAY-AI (0.16.1): число введено в поле страницы - ответной посылки не нужно
     If cmd == "off"
         If kind != "" && name != ""
             MPN_Blocks.SetOff(kind, name, on)
             changes = True
         EndIf
+    ElseIf cmd == "cd"
+        ; PETPLAY-AI (0.16.0): собственный кулдаун ивента (карточка)
+        If kind != "" && name != ""
+            MPN_Blocks.SetCdDays(kind, name, ClampInt(SkyrimNetApi.GetJsonFloat(asPayload, "value", 0.0) as Int, 0, 30))
+            changes = True
+        EndIf
+        typed = True
     ElseIf cmd == "set"
         String key = SkyrimNetApi.GetJsonString(asPayload, "key", "")
         ApplySetting(key, SkyrimNetApi.GetJsonFloat(asPayload, "value", 0.0))
         changes = key != "MPN_Initiative" && key != "MPN_NoDungeonInitiative" && key != "MPN_StoryBoxes"
+        typed = key == "MPN_OfferCount" || key == "MPN_NoRepeat" || key == "MPN_CDGlobal" || key == "MPN_Initiative"
     ElseIf cmd == "ai"
         If br
             br.SetAI(on)
@@ -353,13 +377,33 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
         EndIf
     ElseIf cmd == "reenableAll"
         changes = MPN_Blocks.ClearFailed() > 0
+    ElseIf cmd == "trigger"
+        ; PETPLAY-AI (0.16.2): "Trigger now" на карточке - вызвать ивент руками.
+        ; Имя сверяется со списком статусов (вызвать можно только ивент из
+        ; каталога), мост вооружает вызов - наррация владельцу уйдёт тиком
+        ; моста через секунду, когда панель закрыта и игра снова идёт
+        If kind != "" && name != "" && MPN_Blocks.StatusHas(kind, name) && br
+            If br.MPN_ArmTrigger(kind, name)
+                ClosePanel()
+                RegisterForSingleUpdate(1.0)
+                Return
+            EndIf
+        EndIf
     EndIf
     If changes
         uiDirty = True
     EndIf
     ; Странице - живой список без пересборки (свои правки она держит сама);
-    ; "refresh" и любая незнакомная команда делают то же
-    PushState()
+    ; "refresh" и любая незнакомая команда делают то же.
+    ; PETPLAY-AI (0.16.1): после ВВЕДЁННОГО числа - не шлём. Числовые настройки
+    ; страница теперь получает с клавиатуры и присылает каждым нажатием клавиши
+    ; (чтобы введённое не потерялось при закрытии панели), а посылка - это
+    ; десятки вызовов хоста и 0.6-2.3 с на паузе: страница перерисовалась бы
+    ; посреди ввода, и поле потеряло бы фокус. Новое значение страница
+    ; показывает сама; статусы пересчитает тик моста после закрытия панели
+    If !typed
+        PushState()
+    EndIf
 EndEvent
 
 ; Ответ страницы на проверку связи (PingPage): "function/function/complete" -
@@ -427,6 +471,9 @@ Function ApplySetting(String key, Float value)
         StorageUtil.SetIntValue(None, key, ClampInt(value as Int, 1, 20))
     ElseIf key == "MPN_NoRepeat"
         StorageUtil.SetIntValue(None, key, ClampInt(value as Int, 0, 10))
+    ElseIf key == "MPN_CDGlobal"
+        ; PETPLAY-AI (0.16.0): глобальный кулдаун, игровые часы (вкладка Core)
+        MPN_Blocks.SetCdGlobal(ClampInt(value as Int, 0, 100))
     ElseIf key == "MPN_Initiative"
         If value < 0.0
             value = 0.0
@@ -520,9 +567,10 @@ Int Function RowsPerCall() Global
     Return 6
 EndFunction
 
-; Один ивент, 10 полей: kind, имя, состояние, код причины, класс цвета,
+; Один ивент, 11 полей: kind, имя, состояние, код причины, класс цвета,
 ; причина словами, текст статуса (строка промпта либо отказ владельцу),
-; описание, где начинается, выключен игроком (1/0). "" = пустая строка статуса.
+; описание, где начинается, выключен игроком (1/0), собственный кулдаун в
+; игровых днях (0 = нет; 0.16.0). "" = пустая строка статуса.
 String Function EventRecord(String r, String sep)
     String name = MPN_Blocks.StName(r)
     If name == ""
@@ -533,22 +581,26 @@ String Function EventRecord(String r, String sep)
     String code = MPN_Blocks.StCode(r)
     Return kind + sep + name + sep + st + sep + code + sep + MPN_Blocks.UiClass(st, code) + sep \
         + ReasonLine(kind, name, code) + sep + MPN_Blocks.StText(r) + sep + MPN_Blocks.StDesc(r) + sep \
-        + MPN_Blocks.WhereText(MPN_Blocks.StTags(r)) + sep + MPN_Blocks.Flag(MPN_Blocks.IsOff(kind, name))
+        + MPN_Blocks.WhereText(MPN_Blocks.StTags(r)) + sep + MPN_Blocks.Flag(MPN_Blocks.IsOff(kind, name)) + sep \
+        + MPN_Blocks.CdDays(kind, name)
 EndFunction
 
 ; Причина словами для карточки. "off" от источника (выключен собственными
 ; настройками Mothra's Petplay - вес 0), а не нашим тумблером - говорим прямо.
+; Остальное решает ядро (MPN_Blocks.ReasonOf): у кулдауна - со сроком, у
+; занятости сценой - с именем сцены.
 String Function ReasonLine(String kind, String name, String code)
     If code == "off" && !MPN_Blocks.IsOff(kind, name)
         Return "switched off in Mothra's Petplay's own settings"
     EndIf
-    Return MPN_Blocks.ReasonText(code)
+    Return MPN_Blocks.ReasonOf(kind, name, code)
 EndFunction
 
-; Общее, 13 полей: AI-режим, владелец, MP установлен, где мы, бюджет
+; Общее, 14 полей: AI-режим, владелец, MP установлен, где мы, бюджет
 ; выборки, окно повторов, правило данжа, правило смысла, инициатива (ч),
 ; тихо в данжах, сторибоксы, число записей о фейлах, номер сборки статусов
-; (ген: изменился - данные уже учитывают изменения, сделанные из панели).
+; (ген: изменился - данные уже учитывают изменения, сделанные из панели),
+; глобальный кулдаун в игровых часах (0 = нет; 0.16.0).
 String Function CoreRecord(String sep)
     String loc = "a town, a home or an ordinary interior"
     Int lc = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
@@ -561,7 +613,8 @@ String Function CoreRecord(String sep)
         + StorageUtil.GetIntValue(None, "MPN_OfferCount", 12) + sep + StorageUtil.GetIntValue(None, "MPN_NoRepeat", 0) + sep \
         + StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) + sep + StorageUtil.GetIntValue(None, "MPN_Rule|sense", 1) + sep \
         + (StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0) as Int) + sep + StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) + sep \
-        + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog") + sep + MPN_Blocks.Generation()
+        + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog") + sep + MPN_Blocks.Generation() + sep \
+        + MPN_Blocks.CdGlobal()
 EndFunction
 
 String Function OwnerName()
