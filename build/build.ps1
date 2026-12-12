@@ -4,6 +4,7 @@
 #
 # Usage (from anywhere):
 #   powershell -ExecutionPolicy Bypass -File "E:\Claude skyrim mods\MothrasPetplayAI\build\build.ps1"
+#   ... build.ps1 -CompileOnly     stop after the Papyrus step: no esp, layer or zip (a quick check while editing)
 #
 # Tools come from the local SkyrimNet tutorial repo. Spriggit downloads its
 # serializer from NuGet on first use (needs internet + .NET SDK).
@@ -11,10 +12,12 @@
 # NOTE: keep this file ASCII-only. Windows PowerShell 5.1 reads a .ps1 without
 # a BOM as ANSI, which mangles non-ASCII text.
 
+param([switch]$CompileOnly)
+
 $ErrorActionPreference = "Stop"
 
 # --- version (zip name and manifest must stay in step) ---
-$Version = "0.15.1"
+$Version = "0.15.3"
 
 # --- paths (edit if you rename folders) ---
 # This script lives in <Workspace>\MothrasPetplayAI\build\ -> workspace is two levels up.
@@ -92,6 +95,7 @@ if ($LASTEXITCODE -ne 0) { throw "papyrus compilation failed" }
 Write-Host ("compiled: " + (Get-ChildItem $OutScripts -Filter *.pex).Count + " scripts")
 # Magelight.psc is a compile-time header. Its .pex belongs to the Magelight plugin alone: ours must never ship.
 if (Test-Path (Join-Path $OutScripts "Magelight.pex")) { throw "Magelight.pex got compiled - remove it from the output" }
+if ($CompileOnly) { Write-Host "compile-only: stopping after the Papyrus step"; return }
 
 # --- 3. esp via Spriggit ---
 New-Item -ItemType Directory -Force -Path $OutEsp | Out-Null

@@ -9,6 +9,11 @@
   window.mpnSeen(rec), window.mpnRows(rec) and window.mpnEnd(count) - plain text, no JSON. The buttons answer through
   window.mpnCmd(json), which the script registered as a listener. The page holds no game logic: the mod sends
   every event with its state and colour class already decided, the page only draws and reports clicks.
+  The game is paused while the panel is up, and Papyrus crawls on a pause: the mod does not rebuild its lists from
+  inside the panel. The page shows what the player switched itself and says that the lists catch up after the panel
+  closes; the build number in the core record tells it when that happened.
+  There is no waiting screen: the frame is drawn at once, the content appears when the mod's data arrives (about a
+  second after the opening; on every opening but the first the previous content is there meanwhile).
   Fonts are the ones Windows ships, so nothing is bundled.
   Ultralight paints no native sliders, checkboxes or selects: everything is a button.
 -->
@@ -40,18 +45,8 @@
     display: flex; align-items: center; justify-content: center;
     font-family: var(--sans); color: var(--ink);
   }
-  /* Shown while the view is up but the mod has not sent the panel its data yet. */
-  .boot {
-    display: none; box-sizing: border-box; width: 480px; max-width: calc(100vw - 48px);
-    padding: 22px 26px 20px; background: var(--bg); border: 1px solid var(--edge); border-radius: 6px;
-    box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6);
-  }
-  .boot.on { display: block; }
-  .boot-title { font-family: var(--serif); font-size: 1.3em; color: var(--ink-strong); margin-bottom: 0.4em; }
-  .boot-text { color: var(--ink-soft); line-height: 1.45; margin: 0 0 0.8em; }
-  .boot-wait { color: var(--warn); line-height: 1.45; margin: 0 0 0.8em; }
-
-  /* The window: a transparent fullscreen view, the panel itself is drawn here and sized in screen units. */
+  /* The window: a transparent fullscreen view, the panel itself is drawn here and sized in screen units.
+     It is the ONLY child of the page body, so the body centres it; a second visible child would push it aside. */
   #panel {
     display: none; flex-direction: column; box-sizing: border-box;
     width: 76vw; min-width: 780px; max-width: 1780px; height: 84vh; min-height: 480px;
@@ -97,6 +92,7 @@
   }
   p { margin: 0; }
   .note { color: var(--ink-soft); line-height: 1.45; margin: 0.4em 0 0.9em; }
+  .note.stale { color: var(--warn); border-left: 3px solid var(--warn); padding-left: 10px; }
   .faint { color: var(--ink-faint); }
   .quote { color: var(--ink-soft); font-style: italic; line-height: 1.45; margin: 0.6em 0 0; }
   .desc { font-family: var(--serif); font-size: 1.08em; line-height: 1.5; margin: 0.3em 0 0.2em; }
@@ -165,12 +161,6 @@
 </style>
 </head>
 <body>
-<div id="boot" class="boot">
-  <div class="boot-title">Mothra's Petplay AI - Events panel</div>
-  <p class="boot-text">The page is up. Waiting for the mod to send the events.</p>
-  <p class="boot-wait" id="bootWait"></p>
-  <button type="button" id="bootAsk">Ask the mod again</button>
-</div>
 <div id="panel">
   <div class="top">
     <div class="title">Mothra's Petplay AI<span>Events panel</span></div>
@@ -212,6 +202,15 @@
   function send(o) {
     if (typeof window.mpnCmd === 'function') { window.mpnCmd(JSON.stringify(o)); }
   }
+  // "Ask the mod again": the mod answers with the same data it sends on every opening (command "refresh").
+  function askButton() {
+    return button('', 'Ask the mod again', function () { send({ cmd: 'refresh' }); });
+  }
+  function askRow() {
+    var r = el('div', 'btnrow');
+    r.appendChild(askButton());
+    return r;
+  }
   function cap(s) {
     s = String(s || '');
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -224,12 +223,20 @@
   var screen = 'tab';      // tab | seen | card
   var cardId = '';         // "kind|name" while screen === 'card'
   var lastKey = '';
+  // What the player switched in this opening, by "kind|name": { off: 0|1 }. The mod rebuilds its lists after the panel
+  // closes, so these stand in until data from a newer build (gen) arrives.
+  var local = {};
+  var stale = false;       // something was changed from the panel: the lists catch up after it closes
+  var lastGen = null;
 
   // Colour classes as the mod sends them (MPN_Blocks.UiClass): g in the owner's lists, y available but not
   // drawn, r blocked until it clears by itself, x off or failed.
   var ORDER = { g: 0, y: 1, r: 2, x: 3 };
   var GROUPS = { mp: [['d', 'Deals'], ['e', 'Scenes'], ['r', 'Errands'], ['c', 'Court']], own: [['o', '']] };
 
+  // Papyrus keeps strings without regard to case (the first spelling the game met wins), JS compares strictly:
+  // every service field (kind, state, code, colour class) is lower-cased as it arrives. Never the names.
+  function low(v) { return String(v === undefined || v === null ? '' : v).toLowerCase(); }
   function events() { return (S && S.events) || []; }
   function find(id) {
     var l = events();
@@ -237,6 +244,13 @@
       if (l[i].k + '|' + l[i].n === id) { return l[i]; }
     }
     return null;
+  }
+  // An event as the player should see it now: the mod's record, or the player's own switch until the lists catch up.
+  function shown(e) {
+    var o = local[e.k + '|' + e.n];
+    if (!o) { return e; }
+    return { k: e.k, n: e.n, s: 'pending', c: o.off ? 'off' : '', cl: o.off ? 'x' : 'y', off: o.off, d: e.d, w: e.w, t: '',
+      r: o.off ? 'Switched off by you' : 'Refreshes when you close the panel' };
   }
   function statusLine(ev) {
     if (ev.s === 'scope') { return "In the owner's lists"; }
@@ -284,22 +298,22 @@
 
     m.appendChild(el('h3', '', 'The owner'));
     m.appendChild(toggleRow('Owner decided by AI', !!c.ai, function (on) {
-      c.ai = on ? 1 : 0; render(); send({ cmd: 'ai', on: on });
+      c.ai = on ? 1 : 0; stale = on; render(); send({ cmd: 'ai', on: on });
     }));
     m.appendChild(stepRow('The owner sees at most', function (v) { return v + ' at a time'; }, c.offer, 1, 20, function (v) {
-      c.offer = v; render(); send({ cmd: 'set', key: 'MPN_OfferCount', value: v });
+      c.offer = v; stale = true; render(); send({ cmd: 'set', key: 'MPN_OfferCount', value: v });
     }));
     m.appendChild(stepRow('Bar repeats of the last', function (v) { return v === 0 ? 'off' : v + (v === 1 ? ' order' : ' orders'); },
       c.norepeat, 0, 10, function (v) {
-      c.norepeat = v; render(); send({ cmd: 'set', key: 'MPN_NoRepeat', value: v });
+      c.norepeat = v; stale = true; render(); send({ cmd: 'set', key: 'MPN_NoRepeat', value: v });
     }));
 
     m.appendChild(el('h3', '', 'Blocks'));
     m.appendChild(toggleRow('Restricting events stay out of dungeons', !!c.ruleDungeon, function (on) {
-      c.ruleDungeon = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_Rule|dungeon', value: on ? 1 : 0 });
+      c.ruleDungeon = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Rule|dungeon', value: on ? 1 : 0 });
     }));
     m.appendChild(toggleRow('Town events need a town or a home', !!c.ruleSense, function (on) {
-      c.ruleSense = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_Rule|sense', value: on ? 1 : 0 });
+      c.ruleSense = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Rule|sense', value: on ? 1 : 0 });
     }));
 
     m.appendChild(el('h3', '', 'Owner initiative'));
@@ -317,10 +331,11 @@
     m.appendChild(el('h3', '', 'View'));
     var br = el('div', 'btnrow');
     br.appendChild(button('', 'What the owner sees', function () { screen = 'seen'; render(); }));
-    br.appendChild(button('', 'Redraw the sample', function () { send({ cmd: 'redraw' }); }));
-    var re = button('', 'Re-enable all failed scenes', function () { send({ cmd: 'reenableAll' }); });
+    br.appendChild(button('', 'Redraw the sample', function () { stale = true; render(); send({ cmd: 'redraw' }); }));
+    var re = button('', 'Re-enable all failed scenes', function () { stale = true; render(); send({ cmd: 'reenableAll' }); });
     re.disabled = !c.failed;
     br.appendChild(re);
+    br.appendChild(askButton());
     m.appendChild(br);
   }
 
@@ -331,14 +346,14 @@
       return;
     }
     var all = events();
-    var shown = 0;
+    var shownN = 0;
     GROUPS[which].forEach(function (g) {
       var items = [];
       for (var i = 0; i < all.length; i++) {
-        if (all[i].k === g[0]) { items.push(all[i]); }
+        if (all[i].k === g[0]) { items.push(shown(all[i])); }
       }
       if (!items.length) { return; }
-      shown += items.length;
+      shownN += items.length;
       if (g[1]) { m.appendChild(el('h3', '', g[1])); }
       items.sort(function (a, b) {
         return (ORDER[a.cl] - ORDER[b.cl]) || (a.n < b.n ? -1 : (a.n > b.n ? 1 : 0));
@@ -352,13 +367,17 @@
       });
       m.appendChild(grid);
     });
-    if (!shown) { m.appendChild(el('p', 'note', 'Nothing here right now.')); }
+    if (!shownN) {
+      if (all.length) { log('tab ' + which + ': none of the ' + all.length + ' events belongs here'); }
+      m.appendChild(el('p', 'note', 'Nothing here right now.'));
+    }
   }
 
   // One event: description as the prompt has it, where it starts, status, the switch, the cooldown placeholder.
   function renderCard(m) {
-    var e = find(cardId);
-    if (!e) { screen = 'tab'; render(); return; }
+    var raw = find(cardId);
+    if (!raw) { screen = 'tab'; render(); return; }
+    var e = shown(raw);
     m.appendChild(button('back', 'Back', function () { screen = 'tab'; render(); }));
     var box = el('div', 'card');
     var h = el('h2', '', text(e.n));
@@ -375,11 +394,19 @@
       box.appendChild(el('p', 'quote', text(e.t)));
     }
     box.appendChild(toggleRow('Enabled', !e.off, function (on) {
-      e.off = on ? 0 : 1; render(); send({ cmd: 'off', kind: e.k, name: e.n, on: on });
+      local[e.k + '|' + e.n] = { off: on ? 0 : 1 };
+      stale = true;
+      render();
+      send({ cmd: 'off', kind: e.k, name: e.n, on: on });
     }));
     if (e.c === 'failed') {
       var br = el('div', 'btnrow');
-      br.appendChild(button('primary', 'Try again here', function () { send({ cmd: 'reenable', name: e.n }); }));
+      br.appendChild(button('primary', 'Try again here', function () {
+        local[e.k + '|' + e.n] = { off: 0 };
+        stale = true;
+        render();
+        send({ cmd: 'reenable', name: e.n });
+      }));
       box.appendChild(br);
     }
     m.appendChild(box);
@@ -418,16 +445,27 @@
     m.appendChild(kv('Lately with your pet', v.lately || 'nothing'));
   }
 
+  // The frame - title, tabs, legend - is up as soon as the view is; only the content waits for the mod's data.
+  // The panel is the single child of the page body: the body centres it, and nothing may be left visible next
+  // to it. (0.15.1-0.15.2 left the old waiting box on the page without its class, so it showed unstyled to the
+  // left of the panel and pushed the panel off centre.)
   function render() {
     var panel = document.getElementById('panel');
-    var boot = document.getElementById('boot');
+    panel.className = 'on';
+    var m = document.getElementById('main');
     if (!S || !S.core) {
-      panel.className = '';
-      boot.className = 'on';
+      // Nothing from the mod yet. The mod pushes its data on every opening; if that push was lost, asking
+      // again is the one thing that helps here.
+      m.textContent = '';
+      m.appendChild(askRow());
+      document.getElementById('legend').style.display = 'none';
+      ['core', 'mp', 'own'].forEach(function (t) {
+        var b = document.getElementById('tab-' + t);
+        b.className = 'tab';
+        b.setAttribute('aria-selected', 'false');
+      });
       return;
     }
-    boot.className = '';
-    panel.className = 'on';
     document.getElementById('legend').style.display = (screen === 'tab' && tab !== 'core') ? '' : 'none';
     ['core', 'mp', 'own'].forEach(function (t) {
       var on = screen === 'tab' && t === tab;
@@ -435,12 +473,13 @@
       b.className = on ? 'tab on' : 'tab';
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    var m = document.getElementById('main');
     // The list keeps its scroll place when the mod answers a click; a new screen starts at the top.
     var key = screen + '|' + tab + '|' + cardId;
     var top = (key === lastKey) ? m.scrollTop : 0;
     lastKey = key;
     m.textContent = '';
+    // Changed from the panel: the mod works the change out once the game runs again, which is after the panel closes.
+    if (stale && S.core.ai) { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
     if (screen === 'seen') { renderSeen(m); }
     else if (screen === 'card') { renderCard(m); }
     else if (tab === 'core') { renderCore(m); }
@@ -453,6 +492,8 @@
   var SEP = String.fromCharCode(1);
   var SEP2 = String.fromCharCode(2);
   var core = null, seen = null, rows = [], gotChars = 0, badRows = 0;
+  var otherCase = null;   // a kind that arrived in a case other than lower - logged to the host log once
+  var caseNoted = false;
   function num(v) { return parseInt(v, 10) || 0; }
   function log(msg) {
     if (window.console && console.warn) { console.warn('[Petplay AI] page: ' + msg); }   // lands in Magelight.log
@@ -462,13 +503,21 @@
     core = null; seen = null; rows = []; gotChars = 0; badRows = 0;
   };
   // AI mode, owner, Petplay installed, where we are, sample budget, repeat window, two block rules,
-  // initiative hours, quiet in dungeons, story boxes, failed-scene records.
+  // initiative hours, quiet in dungeons, story boxes, failed-scene records, build number (gen).
   window.mpnCore = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
     core = { ai: num(f[0]), owner: f[1], petplay: num(f[2]), loc: f[3], offer: num(f[4]), norepeat: num(f[5]),
       ruleDungeon: num(f[6]), ruleSense: num(f[7]), initiative: num(f[8]), quietDungeon: num(f[9]),
-      storyBoxes: num(f[10]), failed: num(f[11]) };
+      storyBoxes: num(f[10]), failed: num(f[11]), gen: num(f[12]) };
+    // A newer build already accounts for what the player changed here: the stand-ins are not needed any more.
+    if (lastGen === null) {
+      lastGen = core.gen;
+    } else if (core.gen !== lastGen) {
+      lastGen = core.gen;
+      local = {};
+      stale = false;
+    }
   };
   // "What the owner sees": the three sampled lists with their counts, the rest of the owner's picture.
   window.mpnSeen = function (arg) {
@@ -490,41 +539,33 @@
         if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 10: ' + recs[i].slice(0, 160)); }
         continue;
       }
-      rows.push({ k: f[0], n: f[1], s: f[2], c: f[3], cl: f[4], r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]) });
+      if (f[0] !== low(f[0]) && otherCase === null) { otherCase = f[0]; }
+      rows.push({ k: low(f[0]), n: f[1], s: low(f[2]), c: low(f[3]), cl: low(f[4]), r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]) });
     }
   };
-  // The mod says how many records it sent. Each opening starts on the tabs: the page lives on between
-  // openings, so a card left open last time is not where the player wants to land now.
+  // The mod says how many records it sent.
   window.mpnEnd = function (arg) {
     var expect = num(arg);
-    log('end - rows ' + rows.length + ' of ' + expect + ', bad ' + badRows + ', chars ' + gotChars + ', core ' + (core ? 'yes' : 'no'));
-    if (document.getElementById('panel').className !== 'on') {
-      screen = 'tab';
-      lastKey = '';
+    // The kinds as they arrived and how many of each - the host log shows what the mod really sent.
+    var kinds = {};
+    for (var i = 0; i < rows.length; i++) { kinds[rows[i].k] = (kinds[rows[i].k] || 0) + 1; }
+    log('end - rows ' + rows.length + ' of ' + expect + ', bad ' + badRows + ', chars ' + gotChars + ', core ' +
+      (core ? 'yes' : 'no') + ', build ' + (core ? core.gen : '?') + ', kinds ' + JSON.stringify(kinds));
+    if (otherCase !== null && !caseNoted) {
+      caseNoted = true;
+      log('a kind arrived as ' + JSON.stringify(otherCase) + ' - the page lower-cases it');
     }
     S = core ? { core: core, events: rows, seen: seen || {} } : null;
     render();
     send({ cmd: 'state', rows: rows.length, expect: expect, bad: badRows, chars: gotChars });
   };
-
-  // While the panel is up without data, say so plainly and let the player ask the mod again.
-  var askedAt = Date.now();
-  function noteActivity() { askedAt = Date.now(); }
-  ['mousemove', 'keydown', 'mousedown'].forEach(function (n) { document.addEventListener(n, noteActivity); });
-  window.addEventListener('focus', noteActivity);
-  window.setInterval(function () {
-    if (S && S.core) { return; }
-    var wait = Math.round((Date.now() - askedAt) / 1000);
-    document.getElementById('bootWait').textContent = (wait < 4) ? '' :
-      'The page is working, but the mod has sent nothing for ' + wait + ' s. Press "Ask the mod again". ' +
-      'If nothing changes, the Papyrus log lines "[Petplay AI] UI" say why.';
-  }, 500);
-  document.getElementById('bootAsk').addEventListener('click', function () {
-    noteActivity();
-    document.getElementById('bootWait').textContent = '';
-    log('"Ask the mod again" pressed');
-    send({ cmd: 'refresh' });
-  });
+  // The mod calls this on every opening, before the data: start on the tabs. The page lives on between
+  // openings, and a card left open last time is not where the player wants to land now.
+  window.mpnOpen = function () {
+    screen = 'tab';
+    lastKey = '';
+    render();
+  };
 
   ['core', 'mp', 'own'].forEach(function (t) {
     document.getElementById('tab-' + t).addEventListener('click', function () { tab = t; screen = 'tab'; render(); });
@@ -555,18 +596,27 @@
   // Enter presses the focused button; Escape steps back, and closes the panel from a tab. The mod counts
   // one close only, whether Magelight also leaves UI mode on Escape or not.
   document.addEventListener('keydown', function (e) {
-    if (!S) { return; }
-    if (e.key === 'Enter' || e.keyCode === 13) {
+    var esc = e.key === 'Escape' || e.keyCode === 27;
+    if (!S || !S.core) {
+      // No data from the mod yet: the frame only - Escape still closes it.
+      if (esc) { e.preventDefault(); send({ cmd: 'close' }); }
+      return;
+    }
+    if (!esc && (e.key === 'Enter' || e.keyCode === 13)) {
       var f = document.activeElement;
       if (f && f.tagName === 'BUTTON' && !f.disabled) {
         e.preventDefault();
         f.click();
       }
-    } else if (e.key === 'Escape' || e.keyCode === 27) {
+    } else if (esc) {
       e.preventDefault();
       if (screen !== 'tab') { screen = 'tab'; render(); } else { send({ cmd: 'close' }); }
     }
   });
+
+  // The frame is up as soon as the page has loaded (the view itself stays hidden until the mod shows it);
+  // the content follows with the mod's data.
+  render();
 })();
 </script>
 </body>

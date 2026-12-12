@@ -23,6 +23,7 @@ Float dungeonLeftRT = 0.0    ; реальное время выхода из д�
 Bool nudgePending = False    ; позыв, вооружённый из MCM (ждёт закрытия меню)
 Float nudgeArmedRT = 0.0     ; реальное время вооружения позыва (защита от зависания)
 Float lastStoryThoughtRT = -999.0  ; реальное время последней мысли по сторибоксу (анти-спам)
+String lastTrace = ""        ; последняя строка диагностики "owner sees" (пишем только при изменении)
 
 ; ===========================================================================
 ; Инициализация
@@ -50,6 +51,9 @@ Function OnGameLoaded()
         ActivateAIMode(True)      ; повторно: свойства квестов живут в сейве,
                                   ; но MCM мог их переписать
     EndIf
+    ; PETPLAY-AI (0.15.2): признак "сборка статусов идёт" не переживает
+    ; загрузку - сейв мог быть сделан посреди сборки (см. MPN_Blocks.Begin)
+    MPN_Blocks.Commit("")
     MPN_MarkGuards()              ; стражи рядом при загрузке - сразу с меткой
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): сейв со «висящим» событием лечим при загрузке
     ; PETPLAY-AI (0.13.0): будильник нашей ночной сцены не переживает
@@ -580,7 +584,15 @@ Event OnUpdate()
         UnregisterForUpdate()
         Return
     EndIf
+    Float t0 = Utility.GetCurrentRealTime()
     PublishSnapshot()
+    ; PETPLAY-AI (0.15.2): при открытом меню (игра на паузе) Papyrus работает
+    ; в сотни раз медленнее - сборка тянулась до полуторы минуты (прогон
+    ; 0.15.1, 12/11/2026); долго - пишем в лог
+    Float took = Utility.GetCurrentRealTime() - t0
+    If took > 2.0
+        Debug.Trace("[Petplay AI] snapshot slow - " + took + " s (a menu is open or the game is busy)")
+    EndIf
     MPN_MarkGuards()
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): страховка каждый тик
     CheckOwnerInitiative()
@@ -693,14 +705,26 @@ Function PublishSnapshot()
     ; Ядро добавляет свои правила (off/failed/dungeon/sense), пишет статус
     ; каждого ивента в список "MPN_Status" и выбирает скоуп только из
     ; доступных. Блокнутый в скоуп не попадает и действием отказывает.
-    MPN_Blocks.Start()
-    MPN_Blocks.AddKind("d", MPN_State.MPDealCatalog())
-    MPN_Blocks.AddKind("e", MPN_State.MPEventCatalog())
+    ; PETPLAY-AI (0.15.2): новый список собирается в свободном буфере (sk) и
+    ; в конце становится живым (Commit) - читатели не видят его наполовину.
+    ; "" = другая сборка ещё идёт: этот тик ничего не публикует.
+    String sk = MPN_Blocks.Begin()
+    If sk == ""
+        Return
+    EndIf
+    ; заказ на новую выборку (кнопка MCM / панель): прошлая выборка больше
+    ; не прилипает - SampleSticky увидит пустую и бросит кубики заново
+    If StorageUtil.GetIntValue(None, "MPN_Resample", 0) == 1
+        StorageUtil.UnSetIntValue(None, "MPN_Resample")
+        StorageUtil.StringListClear(None, "MPN_SampleAll")
+    EndIf
+    MPN_Blocks.AddKind("d", MPN_State.MPDealCatalog(), True, sk)
+    MPN_Blocks.AddKind("e", MPN_State.MPEventCatalog(), True, sk)
     MPN_Scenes scn = Self as MPN_Scenes
     If scn
-        MPN_Blocks.AddKind("o", scn.SceneCatalog())
+        MPN_Blocks.AddKind("o", scn.SceneCatalog(), True, sk)
     EndIf
-    MPN_Blocks.AddKind("r", MPN_State.MPErrandCatalog())
+    MPN_Blocks.AddKind("r", MPN_State.MPErrandCatalog(), True, sk)
     pc_PetQuests pq = MPN_State.PQ()
     If pq
         StorageUtil.SetStringValue(None, "MPN_ErrandText", pq.MPN_CurrentErrandText())
@@ -734,25 +758,26 @@ Function PublishSnapshot()
     ; холде делать нечего)
     String[] courtRows = Utility.CreateStringArray(1)
     courtRows[0] = MPN_Blocks.Row("Court visit", "town", courtBlock, court)
-    MPN_Blocks.AddKind("c", courtRows, False)
+    MPN_Blocks.AddKind("c", courtRows, False, sk)
     ; PETPLAY-AI (0.14.0): флаги категорий для eligibilityRules действий
     ; слоя: категория блокнута целиком - действие владелец не видит вовсе
-    StorageUtil.SetIntValue(None, "MPN_CanScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("e")))
-    StorageUtil.SetIntValue(None, "MPN_CanOwnScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("o")))
-    StorageUtil.SetIntValue(None, "MPN_CanErrand", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("r")))
-    StorageUtil.SetIntValue(None, "MPN_CourtOpen", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("c")))
+    StorageUtil.SetIntValue(None, "MPN_CanScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("e", sk)))
+    StorageUtil.SetIntValue(None, "MPN_CanOwnScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("o", sk)))
+    StorageUtil.SetIntValue(None, "MPN_CanErrand", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("r", sk)))
+    StorageUtil.SetIntValue(None, "MPN_CourtOpen", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("c", sk)))
     ; прилипчивая выборка N из доступных (ключи "kind|name")
-    String[] sample = SampleSticky(MPN_Blocks.AvailKeys(), ReadSampleList("MPN_SampleAll"), offerN)
+    String[] sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), offerN)
     ; PETPLAY-AI (0.11.0): гарантия "хотя бы одна сцена" (решение
     ; пользователя): среди сцен (плагина и ядра) есть только то, что МОЖЕТ
     ; начаться здесь; если выборка не взяла ни одной - меняем одну позицию
     ; на случайную сцену, чтобы у владельца всегда был вариант
-    String[] evKeys = MPN_Blocks.AvailKeys("eo")
+    String[] evKeys = MPN_Blocks.AvailKeys("eo", sk)
     If evKeys.Length > 0 && sample.Length > 0
         Bool hasEv = False
         Int gi = 0
         While gi < sample.Length && !hasEv
-            hasEv = StringUtil.Find(sample[gi], "e|") == 0 || StringUtil.Find(sample[gi], "o|") == 0
+            ; PETPLAY-AI (0.15.2): kind сравниваем целиком, не подстрокой "e|"
+            hasEv = MPN_Blocks.KindMatch("eo", MPN_Blocks.Field(sample[gi], 0))
             gi += 1
         EndWhile
         If !hasEv
@@ -760,21 +785,21 @@ Function PublishSnapshot()
         EndIf
     EndIf
     WriteSampleList("MPN_SampleAll", sample)
-    ; доступенные из выборки - "scope", остальные доступенные - "hidden"
-    MPN_Blocks.MarkScope(sample)
+    ; доступенные из выборки - "scope", остальные доступные - "hidden"
+    MPN_Blocks.MarkScope(sample, sk)
     ; витрины промпта: только то, что в скоупе; total = всё доступное
-    StorageUtil.SetStringValue(None, "MPN_DealMenu", MPN_Blocks.Menu("d", "scope"))
-    StorageUtil.SetIntValue(None, "MPN_DealShown", MPN_Blocks.Count("d", "scope"))
-    StorageUtil.SetIntValue(None, "MPN_DealTotal", MPN_Blocks.Count("d", "scope") + MPN_Blocks.Count("d", "hidden"))
-    WriteSampleList("MPN_SampleDeals", MPN_Blocks.Lines("d", "scope"))
-    StorageUtil.SetStringValue(None, "MPN_EventMenu", MPN_Blocks.Menu("eo", "scope"))
-    StorageUtil.SetIntValue(None, "MPN_EventShown", MPN_Blocks.Count("eo", "scope"))
-    StorageUtil.SetIntValue(None, "MPN_EventTotal", MPN_Blocks.Count("eo", "scope") + MPN_Blocks.Count("eo", "hidden"))
-    WriteSampleList("MPN_SampleEvents", MPN_Blocks.Lines("eo", "scope"))
-    StorageUtil.SetStringValue(None, "MPN_ErrandMenu", MPN_Blocks.Menu("r", "scope"))
-    StorageUtil.SetIntValue(None, "MPN_ErrandShown", MPN_Blocks.Count("r", "scope"))
-    StorageUtil.SetIntValue(None, "MPN_ErrandTotal", MPN_Blocks.Count("r", "scope") + MPN_Blocks.Count("r", "hidden"))
-    WriteSampleList("MPN_SampleErrands", MPN_Blocks.Lines("r", "scope"))
+    StorageUtil.SetStringValue(None, "MPN_DealMenu", MPN_Blocks.Menu("d", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_DealShown", MPN_Blocks.Count("d", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_DealTotal", MPN_Blocks.Count("d", "scope", sk) + MPN_Blocks.Count("d", "hidden", sk))
+    WriteSampleList("MPN_SampleDeals", MPN_Blocks.Lines("d", "scope", sk))
+    StorageUtil.SetStringValue(None, "MPN_EventMenu", MPN_Blocks.Menu("eo", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_EventShown", MPN_Blocks.Count("eo", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_EventTotal", MPN_Blocks.Count("eo", "scope", sk) + MPN_Blocks.Count("eo", "hidden", sk))
+    WriteSampleList("MPN_SampleEvents", MPN_Blocks.Lines("eo", "scope", sk))
+    StorageUtil.SetStringValue(None, "MPN_ErrandMenu", MPN_Blocks.Menu("r", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_ErrandShown", MPN_Blocks.Count("r", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_ErrandTotal", MPN_Blocks.Count("r", "scope", sk) + MPN_Blocks.Count("r", "hidden", sk))
+    WriteSampleList("MPN_SampleErrands", MPN_Blocks.Lines("r", "scope", sk))
 
     ; висящее нарушение (пока нейросеть не решила)
     Int pending = ow.Debt
@@ -808,7 +833,27 @@ Function PublishSnapshot()
     ; история активностей владельца (для промпта и позыва: "что было
     ; недавно" - основа для разнообразия; с 0.14.1 блокнутое из неё
     ; отфильтровано, см. PublishHistory)
-    PublishHistory()
+    PublishHistory(sk)
+    TraceSnapshot(sk)
+    ; новый список статусов целиком собран - теперь он живой
+    MPN_Blocks.Commit(sk)
+EndFunction
+
+; PETPLAY-AI (0.15.2): диагностика одной строкой - что владелец увидит в
+; списках после этой сборки. Пишется в Papyrus-лог, когда картина ИЗМЕНИЛАСЬ
+; (после загрузки - всегда): по логу видно, были ли у владельца списки и что
+; их опустошало. Пример: "deals 5/32, scenes 4/18, errands 1/4; out of the
+; lists: 3 blocked (place 3), 41 not drawn; place class 0".
+Function TraceSnapshot(String sk)
+    String line = "deals " + StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) \
+        + ", scenes " + StorageUtil.GetIntValue(None, "MPN_EventShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_EventTotal", 0) \
+        + ", errands " + StorageUtil.GetIntValue(None, "MPN_ErrandShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_ErrandTotal", 0) \
+        + "; out of the lists: " + MPN_Blocks.Count("", "blocked", sk) + " blocked (" + MPN_Blocks.BlockedCodes(sk) + "), " \
+        + MPN_Blocks.Count("", "hidden", sk) + " not drawn; place class " + StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
+    If line != lastTrace
+        lastTrace = line
+        Debug.Trace("[Petplay AI] owner sees: " + line)
+    EndIf
 EndFunction
 
 ; История недавних активностей: "the 'Walkies' scene (3 h ago), then the
@@ -819,7 +864,7 @@ EndFunction
 ; пустеет, и секция "Lately" в 0350 исчезает вовсе. Сам список истории
 ; "MPN_Hist" не трогается: окно повторов (MPN_Barred) строится из него,
 ; как прежде.
-Function PublishHistory()
+Function PublishHistory(String sk)
     Float now = Utility.GetCurrentGameTime()
     ; подрезаем устаревшие записи (старше 48 игровых часов) с головы списка
     Bool pruning = True
@@ -853,15 +898,15 @@ Function PublishHistory()
             ; visit" - сверяемся по нему.
             Bool skip = False
             If kind == "deal"
-                skip = MPN_Blocks.StatusBlocked("d", what)
+                skip = MPN_Blocks.StatusBlocked("d", what, sk)
             ElseIf kind == "event"
                 If what == "Meeting with the Jarl"
-                    skip = MPN_Blocks.StatusBlocked("c", "Court visit")
+                    skip = MPN_Blocks.StatusBlocked("c", "Court visit", sk)
                 Else
-                    skip = MPN_Blocks.StatusBlocked("eo", what)
+                    skip = MPN_Blocks.StatusBlocked("eo", what, sk)
                 EndIf
             Else
-                skip = MPN_Blocks.StatusBlocked("r", what)
+                skip = MPN_Blocks.StatusBlocked("r", what, sk)
             EndIf
             If !skip
                 Int tl = StringUtil.GetLength(e) - p2 - 1
@@ -973,8 +1018,15 @@ EndFunction
 ; повторов, слайдер - как есть). Владельцу о перегенерации не сообщаем:
 ; это те же данные, следующий промпт просто покажет новую витрину.
 Function MPN_Resample()
-    StorageUtil.StringListClear(None, "MPN_SampleAll")
+    MPN_MarkResample()
     PublishSnapshot()
+EndFunction
+
+; PETPLAY-AI (0.15.2): только заказ на новую выборку, без пересборки сейчас -
+; её выполнит ближайший тик моста. Для панели Magelight: она работает на
+; паузе, где пересборка тянулась бы до полуторы минуты (см. MPN_Blocks.Begin).
+Function MPN_MarkResample()
+    StorageUtil.SetIntValue(None, "MPN_Resample", 1)
 EndFunction
 
 ; PETPLAY-AI (0.14.0): пересобрать статусы и скоуп сейчас, не дожидаясь

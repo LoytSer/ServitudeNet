@@ -15,9 +15,12 @@ Scriptname MPN_Blocks Hidden
   доступен, text = строка для промпта; иначе code причины и честный текст
   отказа; desc = описание ивента как в промпте - всегда, у блокнутого тоже
   (0.15.0, читает интерфейс);
-- "MPN_Status" (пересобирается каждый тик): "kind|name|state|code|text|desc|
-  tags" по КАЖДОМУ ивенту. Первые пять полей - как раньше (их читают меню
-  промпта и MCM-диагностика), desc и tags (0.15.0) - панель Magelight;
+- список статусов по КАЖДОМУ ивенту: "kind|name|state|code|text|desc|tags".
+  Первые пять полей - как раньше (их читают меню промпта и MCM-диагностика),
+  desc и tags (0.15.0) - панель Magelight. С 0.15.2 список живёт в ДВУХ
+  буферах ("MPN_Status" / "MPN_StatusB"): тик собирает новый в свободном и
+  в конце делает его живым одним присваиванием (Begin / Commit / LiveKey) -
+  MCM и панель никогда не видят недостроенный список;
 - флаги для eligibilityRules действий слоя: "MPN_CanScene" (сцены плагина),
   "MPN_CanOwnScene" (сцены ядра), "MPN_CanErrand", "MPN_CourtOpen" - 1 = в
   категории есть неблокнутое, 0 = действие владельцу не показывается;
@@ -38,7 +41,24 @@ off (выключен собственным MCM источника). Код coo
 Ключи настроек (пишет панель Magelight - MPN_UI, с 0.15.0):
 "MPN_Off|<kind>|<name>" (1 = выключен игроком), "MPN_Rule|dungeon" (1 =
 правило данжа включено, по умолчанию 1), "MPN_Rule|sense" (1 = правило
-смысла включено, по умолчанию 1).}
+смысла включено, по умолчанию 1).
+
+РЕГИСТР (уточнено 0.15.2 по исходнику SKSE, skse64/PapyrusStringUtil.cpp).
+Papyrus хранит строки без учёта регистра: побеждает первое написание,
+встреченное игрой, и короткое слово (kind из одной буквы) может приехать из
+игры в другом регистре, чем написано здесь. Сравнение "==" и StringUtil.Find
+регистр не различают - внутри скриптов всё работало. Регистр различает
+только страница панели (JS, строгие сравнения) - она приводит служебные
+поля к нижнему регистру сама (MPN_UI / index.html).
+
+УРОК РАЗБОРА СТРОК (0.15.2, главный баг 0.14.0-0.15.1). StringUtil.Substring
+с длиной 0 возвращает ОСТАТОК строки, а не пустое поле: в SKSE это
+"len ? substr(start, len) : substr(start)". Поэтому пустое поле читалось
+как хвост строки: у каждого ДОСТУПНОГО ивента поле "код причины" пустое -
+оно превращалось в его же текст описания, ивент получал поддельный код и
+помечался "blocked" ("not available"). С 0.14.0 владелец не видел ни одного
+ивента ("0 из 0"). Все срезы строк - только через Slice, никогда
+Substring с вычисленной длиной.}
 
 ; ===========================================================================
 ; Строки каталога: сборка и разбор
@@ -54,7 +74,18 @@ String Function Row(String name, String tags, String block, String line) Global
     Return name + "|" + tags + "|" + block + "|" + line
 EndFunction
 
-; n-е поле строки (счёт с нуля), разделитель "|". Нет поля - "".
+; Подстрока s[start:stop). Пустой диапазон или начало за концом строки - "".
+; Напрямую StringUtil.Substring так не умеет: длина 0 для него - "до конца
+; строки" (см. "УРОК РАЗБОРА СТРОК" в шапке).
+String Function Slice(String s, Int start, Int stop) Global
+    Int len = stop - start
+    If len <= 0 || start >= StringUtil.GetLength(s)
+        Return ""
+    EndIf
+    Return StringUtil.Substring(s, start, len)
+EndFunction
+
+; n-е поле строки (счёт с нуля), разделитель "|". Нет поля или поле пусто - "".
 String Function Field(String s, Int n) Global
     Int start = 0
     Int i = 0
@@ -66,12 +97,12 @@ String Function Field(String s, Int n) Global
         start = bar0 + 1
         i += 1
     EndWhile
-    Int len = StringUtil.GetLength(s) - start
+    Int stop = StringUtil.GetLength(s)
     Int bar = StringUtil.Find(s, "|", start)
     If bar >= 0
-        len = bar - start
+        stop = bar
     EndIf
-    Return StringUtil.Substring(s, start, len)
+    Return Slice(s, start, stop)
 EndFunction
 
 String Function RowName(String row) Global
@@ -120,7 +151,7 @@ Bool Function HasTag(String tags, String tag) Global
         If comma >= 0
             stop = comma
         EndIf
-        If StringUtil.Substring(tags, start, stop - start) == tag
+        If Slice(tags, start, stop) == tag
             Return True
         EndIf
         If comma < 0
@@ -215,18 +246,70 @@ Function Trace(String kind, String name, String code) Global
 EndFunction
 
 ; ===========================================================================
-; Состояние ивентов: "MPN_Status"
+; Состояние ивентов: список статусов в двух буферах
 ; ===========================================================================
+; PETPLAY-AI (0.15.2): тик собирает новый список в СВОБОДНОМ буфере (Begin
+; возвращает его ключ и чистит), в конце одним присваиванием делает его
+; живым (Commit). Читатели - MCM и панель Magelight - берут живой (LiveKey) и
+; всегда видят цельную картину. Прежде список чистился и собирался у них на
+; глазах, а при открытом меню (игра на паузе) Papyrus работает в сотни раз
+; медленнее: сборка тянулась до полуторы минуты, и MCM с панелью показывали
+; недостроенный список ("0 из 0").
+;
+; Функции списка принимают необязательный ключ буфера: "" = живой (для
+; читателей); мост во время сборки передаёт ключ своего буфера.
 
-; Начало тика: список статусов собирается с нуля.
-Function Start() Global
-    StorageUtil.StringListClear(None, "MPN_Status")
+; Ключ живого - собранного до конца - списка.
+String Function LiveKey() Global
+    Return StorageUtil.GetStringValue(None, "MPN_StatusLive", "MPN_Status")
+EndFunction
+
+; Номер сборки: растёт на каждом Commit. Панель по нему понимает, что
+; пришедшие данные уже учитывают её изменения.
+Int Function Generation() Global
+    Return StorageUtil.GetIntValue(None, "MPN_StatusGen", 0)
+EndFunction
+
+; Начало тика: ключ свободного буфера (очищен) - в него пишется новый
+; список. "" = другая сборка ещё идёт, эту пропускаем (её результат и так
+; станет живым). Признак "сборка идёт" не переживает загрузку сейва (мост
+; снимает его в OnGameLoaded), а висящим дольше двух минут не считается.
+String Function Begin() Global
+    Float now = Utility.GetCurrentRealTime()
+    If StorageUtil.GetIntValue(None, "MPN_StatusBusy", 0) == 1
+        Float age = now - StorageUtil.GetFloatValue(None, "MPN_StatusBusyAt", 0.0)
+        If age > 0.0 && age < 120.0
+            Return ""
+        EndIf
+    EndIf
+    String work = "MPN_Status"
+    If LiveKey() == "MPN_Status"
+        work = "MPN_StatusB"
+    EndIf
+    StorageUtil.StringListClear(None, work)
+    StorageUtil.SetIntValue(None, "MPN_StatusBusy", 1)
+    StorageUtil.SetFloatValue(None, "MPN_StatusBusyAt", now)
+    Return work
+EndFunction
+
+; Конец тика: собранный буфер становится живым. work = "" - только снять
+; признак "сборка идёт" (загрузка сейва).
+Function Commit(String work) Global
+    If work != ""
+        StorageUtil.SetStringValue(None, "MPN_StatusLive", work)
+        StorageUtil.SetIntValue(None, "MPN_StatusGen", Generation() + 1)
+    EndIf
+    StorageUtil.UnSetIntValue(None, "MPN_StatusBusy")
+    StorageUtil.UnSetFloatValue(None, "MPN_StatusBusyAt")
 EndFunction
 
 ; Добавить ивенты источника в статус. Прошедшие правила ядра и не блокнутые
-; источником получают state "avail" (из них мост выбирает скоуп); sampled =
+; источником получают state "avail" (из них мост выбирает скоуп), sampled =
 ; False - категория вне выборки (визит к двору): доступное сразу "scope".
-Function AddKind(String kind, String[] rows, Bool sampled = True) Global
+Function AddKind(String kind, String[] rows, Bool sampled = True, String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
     Int i = 0
     While i < rows.Length
         String name = RowName(rows[i])
@@ -247,7 +330,7 @@ Function AddKind(String kind, String[] rows, Bool sampled = True) Global
             If desc == ""
                 desc = RowText(rows[i])
             EndIf
-            StorageUtil.StringListAdd(None, "MPN_Status", kind + "|" + name + "|" + st + "|" + code + "|" + RowText(rows[i]) + "|" + desc + "|" + RowTags(rows[i]), False)
+            StorageUtil.StringListAdd(None, key, kind + "|" + name + "|" + st + "|" + code + "|" + RowText(rows[i]) + "|" + desc + "|" + RowTags(rows[i]), False)
         EndIf
         i += 1
     EndWhile
@@ -282,18 +365,34 @@ String Function StTags(String row) Global
     Return Field(row, 6)
 EndFunction
 
-; kinds - набор kind одной строкой ("d", "eo", "r"); "" = любые.
+; kinds - набор kind одной строкой ("d", "eo", "r"); "" = любые. Каждый СИМВОЛ
+; - отдельный kind; сравниваем целым символом через "==". Без Substring с
+; длиной 0 и без предположений о регистре - см. шапку.
 Bool Function KindMatch(String kinds, String kind) Global
-    Return kinds == "" || StringUtil.Find(kinds, kind) >= 0
+    If kinds == ""
+        Return True
+    EndIf
+    Int i = 0
+    Int n = StringUtil.GetLength(kinds)
+    While i < n
+        If Slice(kinds, i, i + 1) == kind
+            Return True
+        EndIf
+        i += 1
+    EndWhile
+    Return False
 EndFunction
 
 ; Ключи доступных ивентов, ещё не прошедших выборку, - пул выборки моста.
-String[] Function AvailKeys(String kinds = "") Global
+String[] Function AvailKeys(String kinds = "", String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
     String[] keys = Utility.CreateStringArray(0)
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    Int n = StorageUtil.StringListCount(None, key)
     Int i = 0
     While i < n
-        String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+        String r = StorageUtil.StringListGet(None, key, i)
         If StState(r) == "avail" && KindMatch(kinds, StKind(r))
             keys = Utility.ResizeStringArray(keys, keys.Length + 1)
             keys[keys.Length - 1] = StKind(r) + "|" + StName(r)
@@ -305,28 +404,34 @@ EndFunction
 
 ; После выборки: доступенные, попавшие в выборку, - "scope", остальные -
 ; "hidden".
-Function MarkScope(String[] sample) Global
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+Function MarkScope(String[] sample, String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
+    Int n = StorageUtil.StringListCount(None, key)
     Int i = 0
     While i < n
-        String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+        String r = StorageUtil.StringListGet(None, key, i)
         If StState(r) == "avail"
             String st = "hidden"
             If sample.Find(StKind(r) + "|" + StName(r)) >= 0
                 st = "scope"
             EndIf
-            StorageUtil.StringListSet(None, "MPN_Status", i, StKind(r) + "|" + StName(r) + "|" + st + "||" + StText(r) + "|" + StDesc(r) + "|" + StTags(r))
+            StorageUtil.StringListSet(None, key, i, StKind(r) + "|" + StName(r) + "|" + st + "||" + StText(r) + "|" + StDesc(r) + "|" + StTags(r))
         EndIf
         i += 1
     EndWhile
 EndFunction
 
-Int Function Count(String kinds, String st) Global
+Int Function Count(String kinds, String st, String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
     Int total = 0
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    Int n = StorageUtil.StringListCount(None, key)
     Int i = 0
     While i < n
-        String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+        String r = StorageUtil.StringListGet(None, key, i)
         If StState(r) == st && KindMatch(kinds, StKind(r))
             total += 1
         EndIf
@@ -336,8 +441,8 @@ Int Function Count(String kinds, String st) Global
 EndFunction
 
 ; Доступен хотя бы один ивент категорий (в скоупе или скрыт).
-Bool Function AnyAvail(String kinds) Global
-    Return Count(kinds, "scope") + Count(kinds, "hidden") > 0
+Bool Function AnyAvail(String kinds, String key = "") Global
+    Return Count(kinds, "scope", key) + Count(kinds, "hidden", key) > 0
 EndFunction
 
 ; Блокнут ли ивент по строкам статуса (фильтр строки "Lately" в 0350:
@@ -346,20 +451,65 @@ EndFunction
 ; "name" в состоянии "blocked". Строки с этим именем нет вовсе - False:
 ; ивент вне текущего каталога, блок не подтверждён - показываем
 ; (исторический факт, не предложение).
-Bool Function StatusBlocked(String kinds, String name) Global
+Bool Function StatusBlocked(String kinds, String name, String key = "") Global
     If name == ""
         Return False
     EndIf
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    If key == ""
+        key = LiveKey()
+    EndIf
+    Int n = StorageUtil.StringListCount(None, key)
     Int i = 0
     While i < n
-        String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+        String r = StorageUtil.StringListGet(None, key, i)
         If KindMatch(kinds, StKind(r)) && StName(r) == name && StState(r) == "blocked"
             Return True
         EndIf
         i += 1
     EndWhile
     Return False
+EndFunction
+
+; Диагностика (0.15.2): сколько ивентов блокнуто и по каким кодам - одна
+; строка вида "place 3, failed 1" ("" = блокнутых нет). Код, которого ядро
+; не знает, виден как есть - так в логе заметно всё, что блокирует лишнее.
+String Function BlockedCodes(String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
+    String[] codes = Utility.CreateStringArray(0)
+    Int[] counts = Utility.CreateIntArray(0)
+    Int n = StorageUtil.StringListCount(None, key)
+    Int i = 0
+    While i < n
+        String r = StorageUtil.StringListGet(None, key, i)
+        If StState(r) == "blocked"
+            String c = StCode(r)
+            Int at = codes.Find(c)
+            If at < 0
+                codes = Utility.ResizeStringArray(codes, codes.Length + 1)
+                counts = Utility.ResizeIntArray(counts, counts.Length + 1)
+                at = codes.Length - 1
+                codes[at] = c
+            EndIf
+            counts[at] = counts[at] + 1
+        EndIf
+        i += 1
+    EndWhile
+    String t = ""
+    i = 0
+    While i < codes.Length
+        If i > 0
+            t = t + ", "
+        EndIf
+        If codes[i] == ""
+            t = t + "no code " + counts[i]
+        Else
+            t = t + codes[i] + " " + counts[i]
+        EndIf
+        i += 1
+    EndWhile
+    Return t
 EndFunction
 
 Int Function Flag(Bool on) Global
@@ -370,12 +520,15 @@ Int Function Flag(Bool on) Global
 EndFunction
 
 ; Тексты ивентов категорий в данном состоянии через "\n" - меню для промпта.
-String Function Menu(String kinds, String st) Global
+String Function Menu(String kinds, String st, String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
     String t = ""
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    Int n = StorageUtil.StringListCount(None, key)
     Int i = 0
     While i < n
-        String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+        String r = StorageUtil.StringListGet(None, key, i)
         If StState(r) == st && KindMatch(kinds, StKind(r))
             If t != ""
                 t = t + "\n"
@@ -388,12 +541,15 @@ String Function Menu(String kinds, String st) Global
 EndFunction
 
 ; То же массивом строк.
-String[] Function Lines(String kinds, String st) Global
+String[] Function Lines(String kinds, String st, String key = "") Global
+    If key == ""
+        key = LiveKey()
+    EndIf
     String[] texts = Utility.CreateStringArray(0)
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    Int n = StorageUtil.StringListCount(None, key)
     Int i = 0
     While i < n
-        String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+        String r = StorageUtil.StringListGet(None, key, i)
         If StState(r) == st && KindMatch(kinds, StKind(r))
             texts = Utility.ResizeStringArray(texts, texts.Length + 1)
             texts[texts.Length - 1] = StText(r)
@@ -472,7 +628,10 @@ Bool Function FailedHere(String name) Global
     If !here
         Return False
     EndIf
-    Return StorageUtil.FormListFind(None, FailedKey(name), here) >= 0
+    ; PETPLAY-AI (0.15.2): спрашиваем через FormListHas, а не "индекс >= 0":
+    ; для отсутствующего списка ответ - честное False при любой версии
+    ; PapyrusUtil. Эта проверка стоит перед каждым ивентом каталога.
+    Return StorageUtil.FormListHas(None, FailedKey(name), here)
 EndFunction
 
 ; Записать провал сцены (зовет ветвь смерти в MPN_Actions и MPN_Scenes).
@@ -484,10 +643,10 @@ Function NoteFailed(String name) Global
     If !here
         Return      ; приписать провал к месту нельзя - блока не будет
     EndIf
-    If StorageUtil.FormListFind(None, FailedKey(name), here) < 0
+    If !StorageUtil.FormListHas(None, FailedKey(name), here)
         StorageUtil.FormListAdd(None, FailedKey(name), here, False)
     EndIf
-    If StorageUtil.StringListFind(None, "MPN_FailedKeys", name) < 0
+    If !StorageUtil.StringListHas(None, "MPN_FailedKeys", name)
         StorageUtil.StringListAdd(None, "MPN_FailedKeys", name, False)
     EndIf
     StorageUtil.StringListAdd(None, "MPN_FailedLog", name + "|" + here.GetName() + "|" + (Utility.GetCurrentGameTime() as Int), False)
@@ -523,7 +682,7 @@ Bool Function ReenableFailed(String name) Global
     If name == "" || !here
         Return False
     EndIf
-    If StorageUtil.FormListFind(None, FailedKey(name), here) < 0
+    If !StorageUtil.FormListHas(None, FailedKey(name), here)
         Return False
     EndIf
     StorageUtil.FormListRemove(None, FailedKey(name), here)

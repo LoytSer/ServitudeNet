@@ -218,18 +218,21 @@ EndFunction
 
 ; PETPLAY-AI (0.14.0): что из каталога НЕ в списках владельца прямо сейчас -
 ; диагностический вид модели блоков. Статусы публикует MPN_Blocks каждый тик
-; в список "MPN_Status" ("kind|name|state|code|text"): blocked - с причиной,
-; hidden - доступен, но не вытянут выборкой. Те же данные покажет интерфейс
-; Magelight. Сначала блокнутые, потом скрытые; не более 50 строк.
+; ("kind|name|state|code|text"): blocked - с причиной, hidden - доступен, но
+; не вытянут выборкой. Те же данные покажет интерфейс Magelight. Сначала
+; блокнутые, потом скрытые; не более 50 строк.
+; PETPLAY-AI (0.15.2): читаем ЖИВОЙ список (MPN_Blocks.LiveKey) - собранный
+; до конца; новый в это время может собираться в другом буфере.
 Function AddBlockedSection()
-    Int bn = MPN_Blocks.Count("", "blocked")
-    Int hn = MPN_Blocks.Count("", "hidden")
+    String sk = MPN_Blocks.LiveKey()
+    Int bn = MPN_Blocks.Count("", "blocked", sk)
+    Int hn = MPN_Blocks.Count("", "hidden", sk)
     AddHeaderOption("Not in the owner's lists right now")
     If bn + hn == 0
         AddTextOption("", "nothing - every available event is in the lists", OPTION_FLAG_DISABLED)
         Return
     EndIf
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    Int n = StorageUtil.StringListCount(None, sk)
     Int shown = 0
     Int pass = 0
     While pass < 2 && shown < 50
@@ -239,7 +242,7 @@ Function AddBlockedSection()
         EndIf
         Int i = 0
         While i < n && shown < 50
-            String r = StorageUtil.StringListGet(None, "MPN_Status", i)
+            String r = StorageUtil.StringListGet(None, sk, i)
             If MPN_Blocks.StState(r) == want
                 If want == "blocked"
                     AddTextOption("", MPN_Blocks.StName(r) + " - blocked: " + MPN_Blocks.ReasonText(MPN_Blocks.StCode(r)))

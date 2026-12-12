@@ -19,10 +19,20 @@ Magelight - МЯГКАЯ зависимость (решение пользова
   ModEvent-обработчики, клавиша, карточка в списке модов хоста (1.11.0+,
   второй вход без своей клавиши);
 - открыть: ShowView(True) -> RequestUIMode(view, True) (окно встаёт на
-  паузу сразу) -> данные уходят следом: сначала то, что уже есть, затем
-  пересобранные статусы;
+  паузу сразу) -> данные уходят следом;
 - закрыть: ReleaseUIMode + ShowView(False); Escape и клавиша хоста закрывают
   сами - ловим Magelight_UIModeExited.
+
+НА ПАУЗЕ НЕ ПЕРЕСБИРАЕМ (0.15.2). При открытом меню (игра на паузе) Papyrus
+работает в сотни раз медленнее: пересборка статусов из панели шла 20-100 с и
+держала стек (прогон 0.15.1, 12/11/2026), а две посылки данных мешали друг
+другу. Поэтому панель только показывает ЖИВОЙ список (его собрал последний
+тик моста - MPN_Blocks.LiveKey) и пишет настройки. То, что меняет статусы
+(тумблер ивента, правила, бюджет выборки, окно повторов, redraw, снятие
+фейлов, AI on/off), помечается uiDirty и пересчитывается тиком моста сразу
+после закрытия панели (RegisterForSingleUpdate). До тех пор страница
+показывает переключённое игроком сама; поле gen записи Core (номер сборки)
+говорит ей, когда пришли данные, уже учитывающие её изменения.
 
 ТРАНСПОРТ игра -> страница (0.15.1). НЕ одним json: первый прогон в игре
 показал, что одна большая json-строка (~25 КБ, сотни экранированных
@@ -31,13 +41,23 @@ Magelight - МЯГКАЯ зависимость (решение пользова
 экранирования: поля разделены символом с кодом 1, записи и строки списков -
 символом с кодом 2 (в текстах их не бывает).
   mpnBegin -> mpnCore -> mpnSeen -> mpnRows (записи ивентов) -> mpnEnd
+При каждом открытии, до данных, - mpnOpen: страница начинает с вкладок.
+Экрана ожидания нет (убран 0.15.3: его текст стоял рядом с панелью и сдвигал
+её с центра): рамка окна видна сразу, содержание приходит с данными; пока
+данных нет, в панели только кнопка "Ask the mod again" (та же команда
+refresh) - она же лежит на вкладке Core.
 Страница отвечает подтверждением приёма (команда "state") и пишет в лог
 хоста (console.warn -> Magelight.log, "[view N console/warn]").
 
+Служебные поля (kind, state, код, класс цвета) страница приводит к нижнему
+регистру сама: Papyrus хранит строки без учёта регистра (побеждает первое
+написание, встреченное игрой), а JS сравнивает строго - с строгими
+сравнениями вкладки панели оставались пустыми при 55 полученных записях.
+
 Страница -> игра: window.mpnCmd(json) -> ModEvent Magelight_JS_mpnCmd
 (strArg = json, numArg = view). Команды: close, off, set, ai, redraw,
-reenable, reenableAll, refresh (любая неизвестная тоже обновляет состояние),
-state - подтверждение приёма (только в лог).
+reenable, reenableAll, refresh (повторить посылку), state - подтверждение
+приёма (только в лог).
 
 Связь проверяется на каждой загрузке: EvalAsync выполняет скрипт на
 странице, ответ приходит событием Magelight_JSResult (или Magelight_JSError)
@@ -59,6 +79,9 @@ Bool uiOpen = False     ; панель открыта: наш UI mode держи
 Bool uiFailed = False   ; страница не загрузилась - до конца сессии
 Int boundKey = 0        ; клавиша, слушаемая RegisterForKey (0 = нет)
 Int sentRows = 0        ; записей ивентов ушло в страницу последним push
+Bool uiDirty = False    ; из панели поменяли статусы - пересобрать после закрытия
+Bool pushing = False    ; посылка данных идёт (другой стек просит повторить)
+Bool pushAgain = False  ; во время посылки пришла команда - повторить после
 
 ; ===========================================================================
 ; Имена
@@ -111,6 +134,7 @@ EndFunction
 Function SetupSession()
     BindKey()
     uiOpen = False
+    uiDirty = False
     UnregisterForModEvent("Magelight_JS_mpnCmd")
     UnregisterForModEvent("Magelight_UIModeExited")
     UnregisterForModEvent("Magelight_ViewLoadFailed")
@@ -247,18 +271,15 @@ Function OpenPanel()
         Debug.Notification("[Petplay AI] Another window holds the screen right now.")
         Return
     EndIf
-    ; Окно уже стоит и держит паузу - данные уходят следом: сначала те, что
-    ; есть (мгновенно), затем пересобранные статусы (не старее 10 с тика).
+    ; Окно уже стоит и держит паузу - данные уходят следом: живой список
+    ; последнего тика. Статусы здесь НЕ пересобираем: на паузе сборка шла бы
+    ; 20-100 с (см. шапку). mpnOpen - страница начинает с вкладок (не с
+    ; карточки, оставленной в прошлый раз); экрана ожидания у страницы нет -
+    ; рамка окна видна сразу, содержание приходит с данными (0.15.3).
+    Magelight.Call(uiView, "mpnOpen", "")
     Float t0 = Utility.GetCurrentRealTime()
     PushState()
-    Float t1 = Utility.GetCurrentRealTime()
-    MPN_Bridge br = Self as MPN_Bridge
-    If MPN_State.IsOn() && br
-        br.MPN_RefreshStatus()
-        PushState()
-    EndIf
-    Float t2 = Utility.GetCurrentRealTime()
-    Debug.Trace("[Petplay AI] UI: open - first push " + (t1 - t0) + " s, fresh statuses " + (t2 - t1) + " s, rows " + sentRows)
+    Debug.Trace("[Petplay AI] UI: open - push " + (Utility.GetCurrentRealTime() - t0) + " s, rows " + sentRows)
 EndFunction
 
 ; Закрыть панель. Дважды закрыть нельзя: страницу закрывает и кнопка Close
@@ -271,6 +292,15 @@ Function ClosePanel()
     Magelight.ReleaseUIMode(ModId())
     If uiView > 0
         Magelight.ShowView(uiView, False)
+    EndIf
+    If uiDirty
+        uiDirty = False
+        ; Из панели что-то поменяли - пересобрать статусы тиком моста через
+        ; секунду, когда игра снова идёт (на паузе сборка тянулась бы до
+        ; полуторы минуты). AI-режим выключен - тик сам выйдет: списков у
+        ; владельца всё равно нет.
+        RegisterForSingleUpdate(1.0)
+        Debug.Trace("[Petplay AI] UI: close - changed from the panel, the bridge tick rebuilds the lists")
     EndIf
 EndFunction
 
@@ -296,29 +326,40 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
     String kind = SkyrimNetApi.GetJsonString(asPayload, "kind", "")
     String name = SkyrimNetApi.GetJsonString(asPayload, "name", "")
     Bool on = SkyrimNetApi.GetJsonBool(asPayload, "on", True)
+    Bool changes = False     ; команда меняет статусы или списки владельца
     If cmd == "off"
         If kind != "" && name != ""
             MPN_Blocks.SetOff(kind, name, on)
+            changes = True
         EndIf
     ElseIf cmd == "set"
-        ApplySetting(SkyrimNetApi.GetJsonString(asPayload, "key", ""), SkyrimNetApi.GetJsonFloat(asPayload, "value", 0.0))
+        String key = SkyrimNetApi.GetJsonString(asPayload, "key", "")
+        ApplySetting(key, SkyrimNetApi.GetJsonFloat(asPayload, "value", 0.0))
+        changes = key != "MPN_Initiative" && key != "MPN_NoDungeonInitiative" && key != "MPN_StoryBoxes"
     ElseIf cmd == "ai"
         If br
             br.SetAI(on)
+            changes = True
         EndIf
     ElseIf cmd == "redraw"
-        If MPN_State.IsOn() && br
-            br.MPN_Resample()
+        If br
+            ; только заказ - новую выборку сделает ближайший тик моста
+            br.MPN_MarkResample()
+            changes = True
         EndIf
     ElseIf cmd == "reenable"
         If name != ""
-            MPN_Blocks.ReenableFailed(name)
+            changes = MPN_Blocks.ReenableFailed(name)
         EndIf
     ElseIf cmd == "reenableAll"
-        MPN_Blocks.ClearFailed()
+        changes = MPN_Blocks.ClearFailed() > 0
     EndIf
-    ; "refresh" и любая другая команда: пересобрать и отдать состояние
-    RefreshState()
+    If changes
+        uiDirty = True
+    EndIf
+    ; Странице - живой список без пересборки (свои правки она держит сама);
+    ; "refresh" и любая незнакомная команда делают то же
+    PushState()
 EndEvent
 
 ; Ответ страницы на проверку связи (PingPage): "function/function/complete" -
@@ -364,6 +405,7 @@ Event OnMlReady(String asEventName, String asModId, Float afView, Form akSender)
     Debug.Trace("[Petplay AI] UI: page ready")
     PingPage()
     If uiOpen
+        Magelight.Call(uiView, "mpnOpen", "")
         PushState()
     EndIf
 EndEvent
@@ -411,35 +453,45 @@ EndFunction
 ; Разделители - символы с кодом 1 (поля) и 2 (записи, строки списков).
 ; ===========================================================================
 
-; Статусы публикует только AI-режим: вне его PublishSnapshot поднял бы флаги
-; MPN_Can* - действия владельца стали бы видны в ванильном режиме.
-Function RefreshState()
-    MPN_Bridge br = Self as MPN_Bridge
-    If MPN_State.IsOn() && br
-        br.MPN_RefreshStatus()
-    EndIf
-    PushState()
-EndFunction
-
-; Одна посылка: begin -> core -> seen -> rows (по ROWS_PER_CALL) -> end.
-; Записей немного и каждая короткая: ни лимита длины аргумента, ни
-; посимвольного экранирования - то, на чём ломался один большой json.
+; Одна посылка данных: begin -> core -> seen -> rows (по ROWS_PER_CALL) -> end.
+; Две посылки сразу (открытие и почти одновременно кнопка страницы) мешали
+; друг другу - страница получала "121 запись из 55". Кто пришёл, пока посылка
+; идёт (другой стек), просит повторить и уходит.
 Function PushState()
     If uiView <= 0
         Return
     EndIf
+    If pushing
+        pushAgain = True
+        Return
+    EndIf
+    pushing = True
+    PushOnce()
+    pushing = False
+    While pushAgain
+        pushAgain = False
+        pushing = True
+        PushOnce()
+        pushing = False
+    EndWhile
+EndFunction
+
+Function PushOnce()
     String sep = StringUtil.AsChar(1)
     String sep2 = StringUtil.AsChar(2)
+    ; ЖИВОЙ список - собранный до конца (в другом буфере в это время может
+    ; собираться новый)
+    String sk = MPN_Blocks.LiveKey()
     Magelight.Call(uiView, "mpnBegin", "")
     Magelight.Call(uiView, "mpnCore", CoreRecord(sep))
     Magelight.Call(uiView, "mpnSeen", SeenRecord(sep, sep2))
-    Int n = StorageUtil.StringListCount(None, "MPN_Status")
+    Int n = StorageUtil.StringListCount(None, sk)
     Int sent = 0
     Int inCall = 0
     String batch = ""
     Int i = 0
     While i < n
-        String rec = EventRecord(StorageUtil.StringListGet(None, "MPN_Status", i), sep)
+        String rec = EventRecord(StorageUtil.StringListGet(None, sk, i), sep)
         If rec != ""
             If inCall > 0
                 batch += sep2
@@ -493,9 +545,10 @@ String Function ReasonLine(String kind, String name, String code)
     Return MPN_Blocks.ReasonText(code)
 EndFunction
 
-; Общее, 12 полей: AI-режим, владелец, MP установлен, где мы, бюджет
+; Общее, 13 полей: AI-режим, владелец, MP установлен, где мы, бюджет
 ; выборки, окно повторов, правило данжа, правило смысла, инициатива (ч),
-; тихо в данжах, сторибоксы, число записей о фейлах.
+; тихо в данжах, сторибоксы, число записей о фейлах, номер сборки статусов
+; (ген: изменился - данные уже учитывают изменения, сделанные из панели).
 String Function CoreRecord(String sep)
     String loc = "a town, a home or an ordinary interior"
     Int lc = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
@@ -508,7 +561,7 @@ String Function CoreRecord(String sep)
         + StorageUtil.GetIntValue(None, "MPN_OfferCount", 12) + sep + StorageUtil.GetIntValue(None, "MPN_NoRepeat", 0) + sep \
         + StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) + sep + StorageUtil.GetIntValue(None, "MPN_Rule|sense", 1) + sep \
         + (StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0) as Int) + sep + StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) + sep \
-        + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog")
+        + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog") + sep + MPN_Blocks.Generation()
 EndFunction
 
 String Function OwnerName()

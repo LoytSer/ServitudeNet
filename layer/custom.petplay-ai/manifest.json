@@ -13,6 +13,6 @@
     { "name": "SkyrimNet", "file": "SkyrimNet.dll", "required": true },
     { "name": "Magelight UI", "file": "Magelight.dll", "required": false }
   ],
-  "version": "0.15.1",
+  "version": "0.15.3",
   "min_skyrimnet_version": "0.25.0"
 }
