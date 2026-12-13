@@ -92,7 +92,7 @@ Function RenderLimitsPage()
     AddTextOption("", "Hidden from the owner's lists and refused until newer orders push them out of the window.", OPTION_FLAG_DISABLED)
     Int oc = StorageUtil.GetIntValue(None, "MPN_OfferCount", 12)
     oidOfferCount = AddSliderOption("The owner sees at most", oc, OfferCountFmt(oc))
-    AddTextOption("", "One shared random sample: this many deals, scenes and errands TOGETHER in the prompt, in any mix (headers say 'x of y').", OPTION_FLAG_DISABLED)
+    AddTextOption("", "One shared random sample: this many rules, scenes and errands TOGETHER in the prompt, in any mix (headers say 'x of y').", OPTION_FLAG_DISABLED)
     ; что сейчас в барьере (диагностика): "deal|Gag, event|Walkies"
     Int bn = StorageUtil.StringListCount(None, "MPN_Barred")
     String barred = ""
@@ -107,7 +107,7 @@ Function RenderLimitsPage()
             String kind = StringUtil.Substring(e, 0, p)
             String what = StringUtil.Substring(e, p + 1)
             If kind == "deal"
-                barred = barred + "the '" + what + "' deal"
+                barred = barred + "the '" + what + "' rule"
             ElseIf kind == "event"
                 barred = barred + "the '" + what + "' scene"
             Else
@@ -138,7 +138,7 @@ Function RenderOfferPage()
 
     ; активные сделки - цели для Complete / End / Break
     String[] act = d.MPN_DealLines()
-    AddHeaderOption("Deals on the pet (complete / end / break)")
+    AddHeaderOption("Rules on the pet (complete / end / break)")
     If act.Length == 0
         AddTextOption("", "none")
     Else
@@ -163,7 +163,7 @@ Function RenderOfferPage()
         AddTextOption("", "AI mode is off - the owner is not being sent any lists.", OPTION_FLAG_DISABLED)
     Else
         oidResample = AddTextOption("Redraw the sample (debug)", "Redraw")
-        AddSampleSection("Deals shown to the owner", "MPN_SampleDeals", "MPN_DealShown", "MPN_DealTotal")
+        AddSampleSection("Rules shown to the owner", "MPN_SampleDeals", "MPN_DealShown", "MPN_DealTotal")
         AddSampleSection("Scenes shown to the owner", "MPN_SampleEvents", "MPN_EventShown", "MPN_EventTotal")
         AddSampleSection("Errands shown to the owner", "MPN_SampleErrands", "MPN_ErrandShown", "MPN_ErrandTotal")
         AddBlockedSection()
@@ -326,9 +326,9 @@ Function RenderPage()
         ; PETPLAY-AI: сделки по одной на строку - в одну строку не влезают
         String[] dealLines = d.MPN_DealLines()
         If dealLines.Length == 0
-            AddTextOption("Active deals:", "none")
+            AddTextOption("Active rules:", "none")
         Else
-            AddTextOption("Active deals:", dealLines.Length as String)
+            AddTextOption("Active rules:", dealLines.Length as String)
             Int j = 0
             While j < dealLines.Length
                 AddTextOption("", dealLines[j])
@@ -516,7 +516,7 @@ EndEvent
 
 Event OnOptionHighlight(Int a_option)
     If a_option == oidAIOn
-        SetInfoText("In AI mode the mod's random deals, events and punishments are silent: the owner NPC decides everything through SkyrimNet. Vanilla settings are restored when off.")
+        SetInfoText("In AI mode the mod's random rules, events and punishments are silent: the owner NPC decides everything through SkyrimNet. Vanilla settings are restored when off.")
     ElseIf a_option == oidReapply
         SetInfoText("Zero the random chances again (use if you changed Petplay's MCM sliders while AI mode was on).")
     ElseIf a_option == oidTestOffense
@@ -524,17 +524,17 @@ Event OnOptionHighlight(Int a_option)
     ElseIf a_option == oidTestNudge
         SetInfoText("Arms an urge: the owner gets a 'decide something new with your pet' thought as soon as you close this menu (a thought cannot be spoken while a menu is open).")
     ElseIf a_option == oidClearOffense
-        SetInfoText("Drops the offense waiting for the owner's decision and unblocks initiative urges - use when it was recorded by mistake (e.g. a deal cancel by an older version) or you simply want it gone.")
+        SetInfoText("Drops the offense waiting for the owner's decision and unblocks initiative urges - use when it was recorded by mistake (e.g. a rule cancel by an older version) or you simply want it gone.")
     ElseIf a_option == oidInitiative
-        SetInfoText("How often the owner gets an urge to decide something new on his own (deals, scenes, or just words) while nothing else is going on. 0 = he only ever reacts.")
+        SetInfoText("How often the owner gets an urge to decide something new on his own (rules, scenes, or just words) while nothing else is going on. 0 = he only ever reacts.")
     ElseIf a_option == oidNoDungeon
         SetInfoText("No owner urges in dungeons and other hostile interiors; after leaving one, the owner stays quiet for about two minutes before urges can come again.")
     ElseIf a_option == oidStoryBoxes
         SetInfoText("The mod tells some moments (walkies start and end, giving an errand, potty breaks, the wedding...) in pop-up story boxes with the owner's scripted lines. In AI mode they are off by default: the text goes to the AI as a quiet event and your character thinks about it instead. Turn this on to see the original boxes again - then nothing is sent to the AI about them.")
     ElseIf a_option == oidNoRepeat
-        SetInfoText("The last N orders the owner gave - deals by name, scenes by name, errands by kind - are hidden from the owner's lists and refused if called, until newer orders push them out of the window (the order history covers two game days). 0 = the owner may repeat anything.")
+        SetInfoText("The last N orders the owner gave - rules by name, scenes by name, errands by kind - are hidden from the owner's lists and refused if called, until newer orders push them out of the window (the order history covers two game days). 0 = the owner may repeat anything.")
     ElseIf a_option == oidOfferCount
-        SetInfoText("From everything currently possible, the owner's three lists together show a random sample of up to this many entries - any mix of deals, scenes and errands (5 could be 5 deals, or 1 deal + 2 scenes + 2 errands...). The sample reshuffles only when the possibilities change. Location filters apply on top: dungeons hide scenes, errands and heavy bondage; the wild hides scenes and errands.")
+        SetInfoText("From everything currently possible, the owner's three lists together show a random sample of up to this many entries - any mix of rules, scenes and errands (5 could be 5 rules, or 1 rule + 2 scenes + 2 errands...). The sample reshuffles only when the possibilities change. Location filters apply on top: dungeons hide scenes, errands and heavy bondage; the wild hides scenes and errands.")
     ElseIf a_option == oidResample
         SetInfoText("Throws the dice again: a fresh random sample from everything currently possible (the location filter, the repeat window and the slider stay as they are). Normally the sample holds still until the possibilities change. The owner is not told about the redraw - the next prompt simply shows the new lists.")
     EndIf

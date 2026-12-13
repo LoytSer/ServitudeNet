@@ -6,8 +6,11 @@ Scriptname MPN_Events Hidden
 отображаются сырой строкой.}
 
 ; --- типы событий (видны нейросети в контексте сцены) ---
+; PETPLAY-AI (0.17.0): для владельца сделки - rules (решение пользователя),
+; поэтому и тип события petplay_rule. Прежние записи в памяти SkyrimNet
+; остаются с прежним тегом petplay_deal - это история, её не переписываем.
 String Function TypeDeal() Global
-    Return "petplay_deal"
+    Return "petplay_rule"
 EndFunction
 
 String Function TypeOffense() Global
@@ -41,25 +44,25 @@ Function SendDealEvent(String action, String deal, String details, Actor akOwner
     String p = akPet.GetDisplayName()
     String text = ""
     If action == "offered"
-        text = o + " put a new deal on " + p + ": " + deal + " - " + details
+        text = o + " set a new rule for " + p + ": " + deal + " - " + details
     ElseIf action == "kept"
-        text = o + " saw that " + p + " kept the deal: " + deal + ". The devices stay locked until " + o + " acknowledges it"
+        text = o + " saw that " + p + " kept the rule: " + deal + ". The devices stay locked until " + o + " acknowledges it"
     ElseIf action == "completed"
-        text = o + " released " + p + " from the deal '" + deal + "' and gave a small reward"
+        text = o + " released " + p + " from the rule '" + deal + "' and gave a small reward"
     ElseIf action == "broken"
-        text = o + " declared the deal broken: " + deal
+        text = o + " declared the rule broken: " + deal
         If details != ""
             text = text + " (" + details + ")"
         EndIf
     ElseIf action == "ended"
-        text = o + " took the deal '" + deal + "' off " + p + " by their own decision"
+        text = o + " lifted the rule '" + deal + "' by their own decision"
         If details != ""
             text = text + " (" + details + ")"
         EndIf
     ElseIf action == "closed"
-        text = "The deal '" + deal + "' ran out of time waiting for " + o + "'s word and ended on its own"
+        text = "The rule '" + deal + "' ran out of time waiting for " + o + "'s word and ended on its own"
     Else
-        text = o + " " + action + " the deal: " + deal
+        text = o + " " + action + " the rule: " + deal
     EndIf
     SkyrimNetApi.RegisterEvent(TypeDeal(), text + ".", akOwner, akPet)
 EndFunction
@@ -99,7 +102,7 @@ EndFunction
 Function SendAIEvent(Bool enabled, Actor akOwner, Actor akPet) Global
     String text = "Mothra's Petplay AI control disabled: the mod's own scripts decide again."
     If enabled
-        text = "Mothra's Petplay AI control enabled: the owner now decides deals and punishments himself, in his own words."
+        text = "Mothra's Petplay AI control enabled: the owner now decides rules and punishments himself, in his own words."
     EndIf
     SkyrimNetApi.RegisterEvent(TypeAI(), text, akOwner, akPet)
 EndFunction
@@ -186,10 +189,21 @@ Function SendErrandEvent(String action, String details, Actor akOwner, Actor akP
     SkyrimNetApi.RegisterEvent(TypeErrand(), text + ".", akOwner, akPet)
 EndFunction
 
+; Как нарушение называется для владельца. Внутри Mothra's Petplay
+; сорванная сделка так и записана - "broken deal" (тот же знак читает и
+; ванильный режим при выключенном AI), поэтому знак не меняется: владельцу
+; он переводится здесь. PETPLAY-AI (0.17.0): для владельца сделки - rules.
+String Function OffenseText(String offense) Global
+    If offense == "broken deal" || offense == "broken rule"
+        Return "broken rule"
+    EndIf
+    Return offense
+EndFunction
+
 ; Человеческая формулировка нарушения для текста события.
 String Function OffensePhrase(String offense) Global
-    If offense == "broken deal"
-        Return "broke a deal"
+    If offense == "broken deal" || offense == "broken rule"
+        Return "broke a rule"
     ElseIf offense == "arrested"
         Return "got arrested"
     EndIf

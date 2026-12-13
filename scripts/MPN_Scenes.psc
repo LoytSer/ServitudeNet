@@ -14,7 +14,13 @@ Skyrim.esm, StorageUtil-ключи (ABI ядра: MPN_Barred, MPN_Hist; о со�
 строка "name|tags|code|text" - теги и код блока сообщает здесь, а правила
 данжа и смысла, статусы и скоуп решает ядро. С 0.16.0 ночь - СЦЕНА для ядра:
 SceneBegan в начале ночи (до утра не начинается ничего), SceneEnded(True)
-утром - кулдауны сцены отсчитываются с её конца.}
+утром - кулдауны сцены отсчитываются с её конца. С 0.17.0 "A night on
+display" обозначена как SCENE всюду, где её видят владелец и игрок (решение
+пользователя: все ивенты мода делятся на scenes, rules и errands): действие
+OwnerStartScene зовёт её "your own scene", в промпте она стоит в списке
+"Scenes you can start right now", в панели - в группе Scenes вкладки Own
+Events. Своего kind "o" и отдельного действия она не теряет: сцена
+принадлежит ядру, а не плагину MP.}
 
 ; --- состояние ночной сцены ---
 ObjectReference mpnNightFurn = None     ; поставленный contraption (None = ночи нет)
@@ -77,7 +83,7 @@ String Function SceneBlockReason()
 		Return "place|You have no contraption of your own to set up here"
 	EndIf
 	If StorageUtil.GetIntValue(None, "MPN_EventRunning", 0) == 1
-		Return "busy|An event is already running - let it finish first"
+		Return "busy|A scene is already running - let it finish first"
 	EndIf
 	Return ""
 EndFunction
@@ -113,7 +119,7 @@ Function StartCoreScene(Actor akSpeaker, String asSceneName)
     EndIf
     Actor pet = Game.GetPlayer()
 	If !IsCoreScene(asSceneName)
-		MPN_Events.SendFeedback("'" + asSceneName + "' is not one of your own arrangements - pick a scene from your current list.", akSpeaker, pet)
+		MPN_Events.SendFeedback("'" + asSceneName + "' is not one of your own scenes - pick a scene from your current list.", akSpeaker, pet)
 		Return
 	EndIf
 	; PETPLAY-AI (0.14.0): блок ЯДРА (off/failed/dungeon/sense) - та же
@@ -176,7 +182,7 @@ Event OnUpdate()
         Return
     EndIf
     If StorageUtil.GetIntValue(None, "MPN_EventRunning", 0) == 1
-        MPN_Events.SendFeedback("Another event started while you talked - the night on display was dropped.", owner, pet)
+        MPN_Events.SendFeedback("Another scene started while you talked - the night on display was dropped.", owner, pet)
         Return
     EndIf
     ExecuteNight(owner)

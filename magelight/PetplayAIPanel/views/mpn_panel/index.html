@@ -22,6 +22,9 @@
   The mod only records when a cooldown started, so the time left it sends is live and a changed setting applies at once.
   "Trigger now" on a card is a debug aid: the same as typing "<owner> decides to ..." into SkyrimNet's narration box
   by hand. The mod closes the panel and the owner hears it; whether the event starts is still the owner's call.
+  The events of the mod are of three kinds, as the owner knows them: scenes, rules (a restriction for a stretch of
+  time) and errands. A tab is the source of its events (the Petplay plugin, or the core's own events), inside a tab
+  they stand by kind. The core's own "A night on display" is a scene: it stands under "Scenes" on the Own Events tab.
 -->
 <style>
   :root {
@@ -247,7 +250,7 @@
   // Colour classes as the mod sends them (MPN_Blocks.UiClass): g in the owner's lists, y available but not
   // drawn, r blocked until it clears by itself, x off or failed.
   var ORDER = { g: 0, y: 1, r: 2, x: 3 };
-  var GROUPS = { mp: [['d', 'Deals'], ['e', 'Scenes'], ['r', 'Errands'], ['c', 'Court']], own: [['o', '']] };
+  var GROUPS = { mp: [['d', 'Rules'], ['e', 'Scenes'], ['r', 'Errands'], ['c', 'Court']], own: [['o', 'Scenes']] };
 
   // Papyrus keeps strings without regard to case (the first spelling the game met wins), JS compares strictly:
   // every service field (kind, state, code, colour class) is lower-cased as it arrives. Never the names.
@@ -536,11 +539,11 @@
       return;
     }
     var v = S.seen || {};
-    listSection(m, 'Deals shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
+    listSection(m, 'Rules shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
     listSection(m, 'Scenes shown to the owner', v.evShown, v.evTotal, v.events, '');
     listSection(m, 'Errands shown to the owner', v.errShown, v.errTotal, v.errands, '');
     m.appendChild(el('h3', '', 'The rest of the owner\'s picture'));
-    m.appendChild(kv('Deals on the pet', v.onPet || 'none'));
+    m.appendChild(kv('Rules on the pet', v.onPet || 'none'));
     if (v.errand) { m.appendChild(kv('Your pet is on the errand', v.errand)); }
     m.appendChild(kv('Court matters', v.court || '(nothing in this hold right now)'));
     m.appendChild(kv('Lately with your pet', v.lately || 'nothing'));

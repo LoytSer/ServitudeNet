@@ -1,7 +1,7 @@
 name: OwnerStartScene
 description: >-
-  Start one of your OWN arrangements with {{ player.name }} - the exact
-  name from your scene list. These are setups of your own making: your
+  Start one of your OWN scenes with {{ player.name }} - the exact
+  name from your scene list. These are scenes of your own making: your
   contraption, your call. It begins on its own once your talk is over.
   One scene at a time.
 
@@ -13,7 +13,7 @@ parameterMapping:
   - type: speaker
   - type: dynamic
     name: sceneName
-    description: "Exact name of your own arrangement, e.g. 'A night on display'."
+    description: "Exact name of your own scene, e.g. 'A night on display'."
 
 eligibilityRules:
   - conditions:

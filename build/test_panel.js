@@ -85,7 +85,7 @@ function push(gen, rows, ai, cdGlobal) {
   sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '1', '0', '0', String(gen),
     String(cdGlobal === undefined ? 0 : cdGlobal)].join(SEP));
   sandbox.mpnSeen(['3', '3', ['Gag - a', 'Ask - b', 'Bondage - c'].join(SEP2), '', '2', '2', ['Walkies - a', 'A night on display - b'].join(SEP2),
-    '1', '1', ['Delivery - a'], '', '', 'the Gag deal (1 h ago)', 'none'].join(SEP));
+    '1', '1', ['Delivery - a'], '', '', 'the Gag rule (1 h ago)', 'none'].join(SEP));
   var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off, r.cd || '0'].join(SEP); });
   if (batch.length > 3) { sandbox.mpnRows(batch.slice(0, 3).join(SEP2)); }
   if (batch.length > 0) { sandbox.mpnRows(batch.slice(3).join(SEP2)); }
@@ -148,6 +148,16 @@ function findIn(pred) {
   return found;
 }
 function tile(name) { return findIn(function (x) { return x.tagName === 'BUTTON' && x.children.length === 2 && x.children[0].textContent === name; }); }
+// The headings of the content, in order: the names of the groups on a tab and of the sections of a screen. (They are
+// looked up by tag: a heading made by el('h3', '', ...) carries no class.)
+function heads() {
+  var out = [];
+  (function walk(x) {
+    if (x.tagName === 'H3') { out.push(x.textContent); }
+    x.children.forEach(walk);
+  })(byId.main);
+  return out;
+}
 function buttonByText(t) { return findIn(function (x) { return x.tagName === 'BUTTON' && x.textContent === t; }); }
 function switchOf(label) {
   var row = findIn(function (x) { return x.className === 'row' && x.children[0].className === 'lab' && x.children[0].textContent === label; });
@@ -221,10 +231,12 @@ byId['tab-mp'].fire('click');
 check('Mothra tab: by groups, in each group by state then name', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Walkies', 'Delivery', 'Court visit']);
 check('statuses in the same order', texts(byId.main, 'ev-s'), [LISTS, DRAWN, 'Needs a town or a home', LISTS, 'It does not begin here']);
 check('colour classes', texts(byId.main, 'ev').map(function () { return 0; }).length, 5);
-check('group headers', [byId.main.textContent.indexOf('Deals') >= 0, byId.main.textContent.indexOf('Scenes') >= 0, byId.main.textContent.indexOf('Errands') >= 0, byId.main.textContent.indexOf('Court') >= 0], [true, true, true, true]);
+check('group headers', heads(), ['Rules', 'Scenes', 'Errands', 'Court']);
+check('no "Deals" on the tab', byId.main.textContent.indexOf('Deals') >= 0, false);
 check('no "Nothing here"', byId.main.textContent.indexOf('Nothing here right now.') < 0, true);
 byId['tab-own'].fire('click');
 check('Own events tab', texts(byId.main, 'ev-n'), ['A night on display']);
+check('own events: the group is called Scenes', heads(), ['Scenes']);
 check('no stale note yet', texts(byId.main, 'stale').length, 0);
 
 console.log('2. switch an event off from its card');
@@ -281,7 +293,10 @@ byId['tab-core'].fire('click');
 check('core: no stale note', texts(byId.main, 'stale').length, 0);
 buttonByText('What the owner sees').fire('click');
 check('seen: the lists', [byId.main.textContent.indexOf('Gag - a') >= 0, byId.main.textContent.indexOf('Delivery - a') >= 0], [true, true]);
-check('seen: lately', byId.main.textContent.indexOf('the Gag deal (1 h ago)') >= 0, true);
+check('seen: the section names', heads(), ['Rules shown to the owner', 'Scenes shown to the owner', 'Errands shown to the owner', 'The rest of the owner\'s picture']);
+check('seen: rules on the pet', byId.main.textContent.indexOf('Rules on the pet') >= 0, true);
+check('seen: no "Deals" on the screen', byId.main.textContent.indexOf('Deals') >= 0, false);
+check('seen: lately', byId.main.textContent.indexOf('the Gag rule (1 h ago)') >= 0, true);
 push(5, []);
 byId['tab-mp'].fire('click');
 check('no events: the note', byId.main.textContent.indexOf('Nothing here right now.') >= 0, true);

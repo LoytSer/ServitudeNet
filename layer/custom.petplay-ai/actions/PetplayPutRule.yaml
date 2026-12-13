@@ -1,18 +1,18 @@
-name: PetplayCompleteDeal
+name: PetplayPutRule
 description: >-
-  Acknowledge that {{ player.name }} kept a deal (listed as "kept, awaiting
-  your word"): the devices come off, the pet gets a small reward and the
-  bond grows.
+  Set a standing rule for {{ player.name }}: the exact name from your rule list.
+  The action is silent - it locks the device or starts the task; the words of
+  your reply say what it is.
 
 questEditorId: MPN_Quest
 scriptName: MPN_Actions
-executionFunctionName: CompleteDeal
+executionFunctionName: OfferDeal
 
 parameterMapping:
   - type: speaker
   - type: dynamic
-    name: dealName
-    description: "Exact name of the finished deal, e.g. 'Gag'."
+    name: ruleName
+    description: "Exact rule name from your rule list, e.g. 'Gag' or 'Naked in town'."
 
 eligibilityRules:
   - conditions:
@@ -27,7 +27,7 @@ eligibilityRules:
     logicalOperator: AND
     required: true
 
-eventString: "{{ actor_name }} acknowledged that {{ player.name }} kept the deal '{{ dealName }}'."
+eventString: "{{ actor_name }} set the rule '{{ ruleName }}' for {{ player.name }}."
 isShortLived: false
 enabled: true
 defaultPriority: 5

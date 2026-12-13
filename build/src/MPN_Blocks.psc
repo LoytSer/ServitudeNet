@@ -35,8 +35,12 @@ Scriptname MPN_Blocks Hidden
   "MPN_SceneKey" ("kind|name" идущей сцены), "MPN_SceneName" (имя для
   отказов и панели).
 
-kind: d - сделка, e - сцена плагина, o - своя сцена ядра, r - поручение,
-c - визит к двору. state: avail (доступен, выборка ещё не прошла), scope,
+kind: d - сделка Mothra's Petplay (владельцу, в панели и в MCM она
+называется RULE - 0.17.0, решение пользователя; буква "d" оставлена: она в
+ключах настроек игрока в сейвах - MPN_Off|d|…, MPN_CD|d|…), e - сцена
+плагина, o - собственная сцена ядра ("A night on display"; с 0.17.0
+обозначена как scene везде: группа Scenes панели, список Scenes промпта),
+r - поручение, c - визит к двору. state: avail (доступен, выборка ещё не прошла), scope,
 hidden, blocked.
 
 Причины блока. Ядро (CoreBlock): off (выключен игроком), failed (умерла при
@@ -265,7 +269,7 @@ String Function Refusal(String kind, String name, String code) Global
             scene = "scene"
         EndIf
         If kind == "d"
-            Return "No deal while '" + scene + "' is still going on - it can wait until the scene is over."
+            Return "No rule while '" + scene + "' is still going on - it can wait until the scene is over."
         ElseIf kind == "r"
             Return "No errand while '" + scene + "' is still going on - your pet is not yours to send off until it is over."
         EndIf
@@ -275,9 +279,9 @@ String Function Refusal(String kind, String name, String code) Global
     ElseIf code == "cooldown"
         String when = CdWhen(kind, name)
         If CdByGlobal(kind, name)
-            Return "Nothing new begins between you two just yet - your pet has had their fill of late. The next deal, errand or scene can start in " + when + "; your words are always yours."
+            Return "Nothing new begins between you two just yet - your pet has had their fill of late. The next rule, errand or scene can start in " + when + "; your words are always yours."
         ElseIf kind == "d"
-            Return "The deal '" + name + "' was made not long ago - it comes round again in " + when + ". Reach for something else this time."
+            Return "The rule '" + name + "' was set not long ago - it comes round again in " + when + ". Reach for something else this time."
         ElseIf kind == "r"
             Return "The '" + name + "' errand was given not long ago - it comes round again in " + when + ". Reach for something else this time."
         EndIf
@@ -285,7 +289,7 @@ String Function Refusal(String kind, String name, String code) Global
         Return "The '" + name + "' scene was held not long ago - it comes round again in " + when + ". Reach for something else this time."
     ElseIf code == "off"
         If kind == "d"
-            Return "The deal '" + name + "' is closed to you - it is not yours to make. Reach for something else this time."
+            Return "The rule '" + name + "' is closed to you - it is not yours to set. Reach for something else this time."
         ElseIf kind == "r"
             Return "The '" + name + "' errand is closed to you - it is not yours to give. Reach for something else this time."
         ElseIf kind == "c"
@@ -294,13 +298,13 @@ String Function Refusal(String kind, String name, String code) Global
         Return "The '" + name + "' scene is closed to you - it is not yours to call. Reach for something else this time."
     ElseIf code == "dungeon" || code == "sense"
         If kind == "r"
-            Return "Errands need people around - a town or a home. Out here you still have your deals - and your words."
+            Return "Errands need people around - a town or a home. Out here you still have your rules - and your words."
         ElseIf kind == "d"
-            Return "The deal '" + name + "' cannot start: " + ReasonText(code) + "."
+            Return "The rule '" + name + "' cannot start: " + ReasonText(code) + "."
         ElseIf kind == "c"
             Return "There is no court to visit here - this is decided inside the walls of a hold capital."
         EndIf
-        Return "That needs a town or a home. Out here you still have your deals - and your words."
+        Return "That needs a town or a home. Out here you still have your rules - and your words."
     EndIf
     Return "The '" + name + "' is not available right now - pick from your current lists."
 EndFunction

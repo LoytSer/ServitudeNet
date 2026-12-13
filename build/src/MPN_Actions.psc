@@ -52,8 +52,15 @@ Function NoteActivity(String asKind, String asWhat)
 EndFunction
 
 ; ===========================================================================
-; Сделки
+; Сделки Mothra's Petplay - для владельца RULES
 ; ===========================================================================
+
+; PETPLAY-AI (0.17.0): во всех текстах владельцу и игроку сделка называется
+; RULE (действия слоя PetplayPutRule / CompleteRule / EndRule / BreakRule -
+; решение пользователя: владелец есть владелец, "deal" для него смысла не
+; имеет). Внутренние имена (OfferDeal, ключи MPN_Deal*, kind "d") оставлены:
+; они лежат в сейвах (MPN_Off|d|..., MPN_CD|d|...) и в API патча MP. Слово
+; deal владельцу и игроку не показывать.
 
 ; Предложить сделку: устройства и таймер ставит Petplay, реплику говорит ИИ.
 Function OfferDeal(Actor akSpeaker, String asDealName)
@@ -66,7 +73,7 @@ Function OfferDeal(Actor akSpeaker, String asDealName)
     EndIf
     Int id = d.DealIdByName(asDealName)
     If id == 0
-        MPN_Events.SendFeedback("You know no deal called '" + asDealName + "'. Pick a name from your deal list.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("You know no rule called '" + asDealName + "'. Pick a name from your rule list.", akSpeaker, Pet())
         Return
     EndIf
     ; PETPLAY-AI (0.14.0): блок ЯДРА (off) - та же функция, что строит статус
@@ -80,7 +87,7 @@ Function OfferDeal(Actor akSpeaker, String asDealName)
     EndIf
     String err = d.ApplyDealAI(id)
     If err != ""
-        MPN_Events.SendFeedback("The deal '" + asDealName + "' cannot start: " + err + ".", akSpeaker, Pet())
+        MPN_Events.SendFeedback("The rule '" + asDealName + "' cannot start: " + err + ".", akSpeaker, Pet())
         Return
     EndIf
     MPN_Events.SendDealEvent("offered", d.DealName(id), "locked on the pet for twelve hours", akSpeaker, Pet())
@@ -101,13 +108,13 @@ Function CompleteDeal(Actor akSpeaker, String asDealName)
     EndIf
     Int slot = d.SlotByDealName(asDealName)
     If slot < 0
-        MPN_Events.SendFeedback("There is no deal called '" + asDealName + "' on your pet.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("There is no rule called '" + asDealName + "' on your pet.", akSpeaker, Pet())
         Return
     EndIf
     String dealName = d.DealName(d.SlotDeal(slot))     ; имя до очистки слота
     String err = d.CompleteDealAI(slot)
     If err != ""
-        MPN_Events.SendFeedback("The deal '" + asDealName + "' cannot be completed: " + err + ".", akSpeaker, Pet())
+        MPN_Events.SendFeedback("The rule '" + asDealName + "' cannot be completed: " + err + ".", akSpeaker, Pet())
         Return
     EndIf
     MPN_Events.SendDealEvent("completed", dealName, "devices unlocked and the pet rewarded", akSpeaker, Pet())
@@ -125,7 +132,7 @@ Function BreakDeal(Actor akSpeaker, String asDealName, String asReason)
     EndIf
     Int slot = d.SlotByDealName(asDealName)
     If slot < 0
-        MPN_Events.SendFeedback("There is no deal called '" + asDealName + "' on your pet.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("There is no rule called '" + asDealName + "' on your pet.", akSpeaker, Pet())
         Return
     EndIf
     If asReason == ""
@@ -133,7 +140,7 @@ Function BreakDeal(Actor akSpeaker, String asDealName, String asReason)
     EndIf
     String err = d.BreakDealAI(slot, asReason)
     If err != ""
-        MPN_Events.SendFeedback("The deal '" + asDealName + "' cannot be broken: " + err + ".", akSpeaker, Pet())
+        MPN_Events.SendFeedback("The rule '" + asDealName + "' cannot be broken: " + err + ".", akSpeaker, Pet())
         Return
     EndIf
     MPN_Events.SendDealEvent("broken", asDealName, asReason, akSpeaker, Pet())
@@ -153,12 +160,12 @@ Function EndDeal(Actor akSpeaker, String asDealName, String asReason)
     EndIf
     Int slot = d.SlotByDealName(asDealName)
     If slot < 0
-        MPN_Events.SendFeedback("There is no deal called '" + asDealName + "' on your pet.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("There is no rule called '" + asDealName + "' on your pet.", akSpeaker, Pet())
         Return
     EndIf
     String err = d.EndDealAI(slot)
     If err != ""
-        MPN_Events.SendFeedback("The deal '" + asDealName + "' cannot be ended: " + err + ".", akSpeaker, Pet())
+        MPN_Events.SendFeedback("The rule '" + asDealName + "' cannot be ended: " + err + ".", akSpeaker, Pet())
         Return
     EndIf
     MPN_Events.SendDealEvent("ended", asDealName, asReason, akSpeaker, Pet())
@@ -194,7 +201,7 @@ Function StartEvent(Actor akSpeaker, String asEventName)
         Return
     EndIf
     If asEventName == "Deals"
-        MPN_Events.SendFeedback("Deals are yours to give directly - use PetplayPutDeal instead.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("Rules are yours to set directly - use PetplayPutRule instead.", akSpeaker, Pet())
         Return
     EndIf
     ; PETPLAY-AI: слот Ярла стартом по имени не работает (hold ставит Begin),
@@ -209,14 +216,14 @@ Function StartEvent(Actor akSpeaker, String asEventName)
     ; PETPLAY-AI (0.13.0): "A night on display" - сцена ЯДРА (MPN_Scenes), не
     ; Petplay: у неё своё действие - честно указываем, а не молчаливый foundered
     If (Self as MPN_Scenes).IsCoreScene(asEventName)
-        MPN_Events.SendFeedback("The night on display is your own arrangement - it starts with OwnerStartScene.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("The night on display is one of your own scenes - it starts with OwnerStartScene.", akSpeaker, Pet())
         Return
     EndIf
     ; PETPLAY-AI (0.14.0): строки сцены в каталоге нет - честный отказ сразу
     ; (прежде владелец узнавал об этом только после конца разговора)
     String row = em.MPN_EventRow(asEventName)
     If row == ""
-        MPN_Events.SendFeedback("The scene '" + asEventName + "' could not start after all - conditions changed. Pick from your current event list.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("The scene '" + asEventName + "' could not start after all - conditions changed. Pick from your current scene list.", akSpeaker, Pet())
         Return
     EndIf
     ; PETPLAY-AI (0.14.0): блок ЯДРА (off/failed/dungeon/sense) - та же
@@ -251,7 +258,7 @@ Function StartEvent(Actor akSpeaker, String asEventName)
         If dn
             running = dn.RunningEventName()
         EndIf
-        MPN_Events.SendFeedback("An event is already running (" + running + ") - let it finish first.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("A scene is already running (" + running + ") - let it finish first.", akSpeaker, Pet())
         Return
     EndIf
     ; PETPLAY-AI (0.14.0): правда плагина - та же функция, что строит каталог
@@ -332,7 +339,7 @@ Function VisitCourt(Actor akSpeaker)
         If dn
             running = dn.RunningEventName()
         EndIf
-        MPN_Events.SendFeedback("An event is already running (" + running + ") - let it finish first.", akSpeaker, Pet())
+        MPN_Events.SendFeedback("A scene is already running (" + running + ") - let it finish first.", akSpeaker, Pet())
         Return
     EndIf
     ; незачем: уже зарегистрирован, коронация не должна
@@ -413,7 +420,7 @@ Event OnUpdate()
         mpnEventWaitTries = 0
         If em.eventRunning
             If who
-                MPN_Events.SendFeedback("Another event started while you talked - the scene '" + name + "' was dropped.", who, Pet())
+                MPN_Events.SendFeedback("Another scene started while you talked - the scene '" + name + "' was dropped.", who, Pet())
             EndIf
             Return
         EndIf
@@ -443,7 +450,7 @@ Event OnUpdate()
             mpnEventKickLeft = 3
             RegisterForSingleUpdate(5.0)
         ElseIf who
-            MPN_Events.SendFeedback("The scene '" + name + "' could not start after all - conditions changed. Pick from your current event list.", who, Pet())
+            MPN_Events.SendFeedback("The scene '" + name + "' could not start after all - conditions changed. Pick from your current scene list.", who, Pet())
         EndIf
         Return
     EndIf

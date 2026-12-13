@@ -3,7 +3,7 @@
   "type": "bundle",
   "title": "Mothra's Petplay AI Owner",
   "tagline": "The owner NPC of Mothra's Petplay, decided by the LLM.",
-  "description": "Bridges Mothra's Petplay into SkyrimNet. In AI mode the mod's random deal offers, events and automatic punishments go silent: the owner NPC learns about deals and offenses through events and decides himself - which deal to offer (the mod locks the devices), whether and how to punish, or whether to forgive. Also feeds the owner's bond, rank, tone, active deals and the pet's state into his prompts. Requires the patched Mothra's Petplay scripts and the MothrasPetplayAI.esp from this mod.",
+  "description": "Bridges Mothra's Petplay into SkyrimNet. In AI mode the mod's random rule offers, events and automatic punishments go silent: the owner NPC learns about rules and offenses through events and decides himself - which rule to set (the mod locks the devices), whether and how to punish, or whether to forgive. Also feeds the owner's bond, rank, tone, active rules and the pet's state into his prompts. Requires the patched Mothra's Petplay scripts and the MothrasPetplayAI.esp from this mod.",
   "author": "custom",
   "tags": ["nsfw", "roleplay", "devious-devices", "petplay"],
   "nsfw": true,
@@ -13,6 +13,6 @@
     { "name": "SkyrimNet", "file": "SkyrimNet.dll", "required": true },
     { "name": "Magelight UI", "file": "Magelight.dll", "required": false }
   ],
-  "version": "0.16.2",
+  "version": "0.17.0",
   "min_skyrimnet_version": "0.25.0"
 }

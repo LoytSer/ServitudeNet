@@ -4335,7 +4335,7 @@ EndFunction
 String Function ApplyDealAI(Int id)
 	Setup()
 	If id <= 0 || id > NUM_DEALS
-		Return "no deal with that name"
+		Return "no rule with that name"
 	EndIf
 	; PETPLAY-AI (0.14.0): причина блока - та же функция, что строит каталог
 	; (MPN_DealBlockReason: вес MCM, место тяжёлого бондажа, DealUsable, слот
@@ -4348,7 +4348,7 @@ String Function ApplyDealAI(Int id)
 		Return "not a pet right now"
 	EndIf
 	If ActiveCount() >= MaxActive && !DealInstant(id)
-		Return "deal limit reached (" + ActiveCount() + "/" + MaxActive + ")"
+		Return "rule limit reached (" + ActiveCount() + "/" + MaxActive + ")"
 	EndIf
 	ApplyDeal(id)
 	; PETPLAY-AI: ApplyDeal мог тихо свернуть сделку - DD отказался
@@ -4357,7 +4357,7 @@ String Function ApplyDealAI(Int id)
 	; чем заменить (сделки-сцены 8/9 слота не занимают, для них не проверяем)
 	Int kindDone = DealKind(id)
 	If kindDone != 8 && kindDone != 9 && !HasDeal(id)
-		Return "the device would not go on your pet - something already occupies that place. Pick another deal (or none)"
+		Return "the device would not go on your pet - something already occupies that place. Pick another rule (or none)"
 	EndIf
 	lib.log("[deals] (ai) applied " + DealName(id))
 	Return ""
@@ -4366,7 +4366,7 @@ EndFunction
 ; ИИ признаёт сделку выполненной: снять устройство, награда, +bond (зеркало TalkDone).
 String Function CompleteDealAI(Int slot)
 	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
-		Return "no deal in that slot"
+		Return "no rule in that slot"
 	EndIf
 	ClearSlot(slot)
 	GiveReward()
@@ -4385,7 +4385,7 @@ EndFunction
 ; уведомления и без автоочереди (наказание, если будет, выберет сам ИИ).
 String Function BreakDealAI(Int slot, String why)
 	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
-		Return "no deal in that slot"
+		Return "no rule in that slot"
 	EndIf
 	; PETPLAY-AI: вердикт за провал. Выдержанную сделку ломать нельзя -
 	; она ждёт слова (CompleteDeal). Сломанную модом (фаза 3) владелец
@@ -4409,10 +4409,10 @@ EndFunction
 ; слова (CompleteDeal), сломанная (фаза 3) - уже вердикт или авто-закрытие.
 String Function EndDealAI(Int slot)
 	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
-		Return "no deal in that slot"
+		Return "no rule in that slot"
 	EndIf
 	If slotPhase[slot] == 2
-		Return "it is already kept - it waits for your word (PetplayCompleteDeal), not an end"
+		Return "it is already kept - it waits for your word (PetplayCompleteRule), not an end"
 	ElseIf slotPhase[slot] == 3
 		Return "it is already broken - the pet failed it"
 	EndIf
@@ -4523,7 +4523,14 @@ String Function MPN_WhyNoDealText()
 	ElseIf why == "event manager lost the spouse - use Restart the event system"
 		Return "the link to your pet is broken - use Restart the event system in the Petplay MCM"
 	ElseIf why == "no deal usable (all off, or already wearing them)"
-		Return "no deal usable (all off, or your pet already wears them)"
+		Return "no rule usable (all off, or your pet already wears them)"
+	; PETPLAY-AI (0.17.0): сделки для владельца - rules (решение
+	; пользователя), а ванильные причины WhyNoDeal говорят "deal" - их
+	; переводим тем же словом, каким владелец видит свои списки
+	ElseIf why == "a deal talk is already going"
+		Return "you are already talking something over with your pet"
+	ElseIf StringUtil.Find(why, "deal limit reached") == 0
+		Return "rule limit reached (" + ActiveCount() + "/" + MaxActive + ")"
 	EndIf
 	Return why
 EndFunction
@@ -4639,7 +4646,7 @@ String Function MPN_DealBlockReason(Int id)
 	; в последних N приказах владельца - в скоупе её нет; если нейросеть
 	; всё же вызвала по памяти - честный отказ
 	If MPN_DealBarred(id)
-		Return "repeat|you have made this deal not long ago - reach for something else"
+		Return "repeat|you set this rule not long ago - reach for something else"
 	EndIf
 	Return ""
 EndFunction

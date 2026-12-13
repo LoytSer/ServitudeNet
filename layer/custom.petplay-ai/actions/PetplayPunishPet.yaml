@@ -12,7 +12,7 @@ parameterMapping:
   - type: speaker
   - type: dynamic
     name: offense
-    description: "What the pet is punished for, in a few words, e.g. 'broke their deal'."
+    description: "What the pet is punished for, in a few words, e.g. 'broke their rule'."
   - type: dynamic
     name: bondLoss
     description: "How much bond to take: 5 for a light scolding, 10 for a normal punishment, up to 25 for a serious one."

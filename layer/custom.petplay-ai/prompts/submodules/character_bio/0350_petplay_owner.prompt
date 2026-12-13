@@ -16,9 +16,9 @@
 {% endif %}
 {% set deals = papyrus_util("GetStringValue", "none", "MPN_Deals", "") %}
 {% if length(deals) > 0 %}
-- Deals on your pet right now: {{ deals }}.
+- Rules on your pet right now: {{ deals }}.
 {% else %}
-- No deals on your pet right now.
+- No rules on your pet right now.
 {% endif %}
 {% set pending = papyrus_util("GetIntValue", "none", "MPN_OffensePending", 0) %}
 {% if pending > 0 %}
@@ -31,12 +31,12 @@
 {% set shown = papyrus_util("GetIntValue", "none", "MPN_DealShown", 0) %}
 {% set total = papyrus_util("GetIntValue", "none", "MPN_DealTotal", 0) %}
 
-#### Deals you can offer right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
+#### Rules you can set right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
 {{ menu }}
 {% endif %}
 {% else %}
 
-- (A new deal is not possible right now: {{ why }}.)
+- (A new rule is not possible right now: {{ why }}.)
 {% endif %}
 {% set errand = papyrus_util("GetStringValue", "none", "MPN_ErrandText", "") %}
 {% if length(errand) > 0 %}
@@ -65,7 +65,7 @@
 {% set shown = papyrus_util("GetIntValue", "none", "MPN_EventShown", 0) %}
 {% set total = papyrus_util("GetIntValue", "none", "MPN_EventTotal", 0) %}
 
-#### Events you can start right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
+#### Scenes you can start right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
 {{ eventMenu }}
 {% endif %}
 {% set arousal = papyrus_util("GetIntValue", "none", "MPN_PetArousal", 0) %}

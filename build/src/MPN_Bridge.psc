@@ -325,13 +325,15 @@ Function NotifyOffense(String what, Int weight)
         Return
     EndIf
     MPN_Events.SendOffenseEvent(what, weight, owner, PlayerRef)
-    SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has offended you: " + what + ". What you do about it is entirely your decision.", owner, PlayerRef)
+    ; PETPLAY-AI (0.17.0): знак нарушения внутри MP - "broken deal"; владельцу
+    ; он показывается словами словаря rules ("broken rule" - MPN_Events.OffenseText)
+    SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has offended you: " + MPN_Events.OffenseText(what) + ". What you do about it is entirely your decision.", owner, PlayerRef)
 EndFunction
 
 ; MCM: тест нарушения - та же труба, без ModEvent (диагностика кнопки).
 Function TestOffense()
     RegisterBridgeEvents()
-    NotifyOffense("broken deal (test)", 3)
+    NotifyOffense("broken rule (test)", 3)
     Debug.Notification("[Petplay AI] Offense event registered - close the MCM and watch the owner react.")
 EndFunction
 
@@ -355,9 +357,9 @@ Event OnMPNDealPhase(String strArg, Float numArg)
         Return
     EndIf
     If phase == "done"
-        MPN_Events.SendDealEvent("kept", dealName, "the pet finished the deal; the devices stay locked until the owner acknowledges it", owner, PlayerRef)
+        MPN_Events.SendDealEvent("kept", dealName, "the pet finished the rule; the devices stay locked until the owner acknowledges it", owner, PlayerRef)
     Else
-        MPN_Events.SendDealEvent("broken", dealName, "the pet failed the deal", owner, PlayerRef)
+        MPN_Events.SendDealEvent("broken", dealName, "the pet failed the rule", owner, PlayerRef)
     EndIf
     ; нарратив владельцу - немедленно, если мир готов. Фаза могла наступить
     ; во время быстрого перемещения или меню ожидания: реплика ушла бы «в
@@ -379,9 +381,9 @@ EndFunction
 ; Реплика-требование решения по сделке (адресована владельцу).
 Function NarrateDealWord(String phase, String dealName, Actor owner)
     If phase == "done"
-        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has kept their deal: " + dealName + ". The lock will not open until you acknowledge it.", owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has kept their rule: " + dealName + ". The lock will not open until you acknowledge it.", owner, PlayerRef)
     Else
-        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has broken their deal: " + dealName + ". What you do about it is entirely your decision.", owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has broken their rule: " + dealName + ". What you do about it is entirely your decision.", owner, PlayerRef)
     EndIf
 EndFunction
 
@@ -846,7 +848,9 @@ Function PublishSnapshot()
         pending = 1
     EndIf
     StorageUtil.SetIntValue(None, "MPN_OffensePending", pending)
-    StorageUtil.SetStringValue(None, "MPN_LastOffense", StorageUtil.GetStringValue(None, "pc_lastOffense", ""))
+    ; PETPLAY-AI (0.17.0): знак нарушения - как его записал MP ("broken deal");
+    ; владельцу он показывается словами словаря rules ("broken rule")
+    StorageUtil.SetStringValue(None, "MPN_LastOffense", MPN_Events.OffenseText(StorageUtil.GetStringValue(None, "pc_lastOffense", "")))
 
     ; состояние питомца
     StorageUtil.SetIntValue(None, "MPN_PetArousal", d.PetArousal())
@@ -934,10 +938,10 @@ EndFunction
 ; PETPLAY-AI (0.15.2): диагностика одной строкой - что владелец увидит в
 ; списках после этой сборки. Пишется в Papyrus-лог, когда картина ИЗМЕНИЛАСЬ
 ; (после загрузки - всегда): по логу видно, были ли у владельца списки и что
-; их опустошало. Пример: "deals 5/32, scenes 4/18, errands 1/4; out of the
+; их опустошало. Пример: "rules 5/32, scenes 4/18, errands 1/4; out of the
 ; lists: 3 blocked (place 3), 41 not drawn; place class 0".
 Function TraceSnapshot(String sk)
-    String line = "deals " + StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) \
+    String line = "rules " + StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) \
         + ", scenes " + StorageUtil.GetIntValue(None, "MPN_EventShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_EventTotal", 0) \
         + ", errands " + StorageUtil.GetIntValue(None, "MPN_ErrandShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_ErrandTotal", 0) \
         + "; out of the lists: " + MPN_Blocks.Count("", "blocked", sk) + " blocked (" + MPN_Blocks.BlockedCodes(sk) + "), " \
@@ -949,7 +953,7 @@ Function TraceSnapshot(String sk)
 EndFunction
 
 ; История недавних активностей: "the 'Walkies' scene (3 h ago), then the
-; 'Gag' deal (1 h ago)". Пишут её NoteActivity в MPN_Actions (сделки, сцены,
+; 'Gag' rule (1 h ago)". Пишут её NoteActivity в MPN_Actions (сделки, сцены,
 ; поручения); записи старше двух суток подрезаются. Пустая строка = истории нет.
 ; PETPLAY-AI (0.14.1): записи, чей ивент сейчас БЛОКНУТ, в строку не
 ; попадают (принцип пользователя: блокнутое нигде не показывается) - строка
@@ -1005,7 +1009,7 @@ Function PublishHistory(String sk)
                 Float at = (StringUtil.Substring(e, p2 + 1, tl)) as Float
                 String one = ""
                 If kind == "deal"
-                    one = "the '" + what + "' deal"
+                    one = "the '" + what + "' rule"
                 ElseIf kind == "event"
                     one = "the '" + what + "' scene"
                 Else
@@ -1297,9 +1301,9 @@ Function SendInitiativeNudge(Actor owner)
     Int v = Utility.RandomInt(0, 2)
     String text = ""
     If v == 0
-        text = "Your eyes wander to " + pet + ". It has been quiet between you two for a while now. If you want something from your pet - a deal, an errand, a scene, a rule of yours - this is the moment to decide it and say so."
+        text = "Your eyes wander to " + pet + ". It has been quiet between you two for a while now. If you want something from your pet - a scene, a rule, an errand, or just an order spoken aloud - this is the moment to decide it and say so."
     ElseIf v == 1
-        text = "You catch yourself watching " + pet + " again. An owner's mind wanders to ideas: something to keep the pet busy, a little scene, a new deal or an errand to run. You are the one who decides here - so decide, and speak."
+        text = "You catch yourself watching " + pet + " again. An owner's mind wanders to ideas: something to keep the pet busy, a little scene, a new rule or an errand to run. You are the one who decides here - so decide, and speak."
     Else
         text = pet + " is right there, attentive, waiting on your mood as a good pet should. It is your place to give your pet something to do or think about - whatever fits you right now."
     EndIf
@@ -1370,7 +1374,7 @@ EndFunction
 String Function TriggerText(String kind, String name, Actor owner, String pet)
     String who = owner.GetDisplayName()
     If kind == "d"
-        Return who + " decides to put the '" + name + "' deal on " + pet + "."
+        Return who + " decides to set the '" + name + "' rule for " + pet + "."
     ElseIf kind == "r"
         Return who + " decides to send " + pet + " on the '" + name + "' errand."
     ElseIf kind == "c"
@@ -1429,7 +1433,7 @@ String Function WhyNoUrge(Bool fromMenu)
         Return "an offense awaits the owner's decision"
     EndIf
     If StringUtil.Find(d.MPN_DealsText(), "awaiting your word") >= 0
-        Return "a kept deal awaits the owner's word"
+        Return "a kept rule awaits the owner's word"
     EndIf
     If !em.isSpouseNearby()
         Return "the owner is too far away"
