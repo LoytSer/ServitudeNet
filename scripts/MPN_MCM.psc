@@ -1,5 +1,5 @@
 Scriptname MPN_MCM extends SKI_ConfigBase
-{MCM-страница "Mothra's Petplay AI": включение AI-режима, статус и отладка.
+{MCM-страница "ServitudeNet" (до 0.18.3 - "Mothra's Petplay AI"): включение AI-режима, статус и отладка.
 
 Страницы и их механики (пределы повторов, бюджет выборки, диагностика
 меню) - ядро; строки-статусы (связь, сделки, законы, двор) - чтение
@@ -29,7 +29,10 @@ Int oidRefresh
 Int oidUIKey
 
 Event OnConfigInit()
-    ModName = "Mothra's Petplay AI"
+    ; PETPLAY-AI (0.18.3): имя мода в списке MCM - ServitudeNet (прежде
+    ; "Mothra's Petplay AI"). Настройки мода живут в его ключах StorageUtil,
+    ; не под именем MCM, - переименование их не трогает.
+    ModName = "ServitudeNet"
     Pages = new String[3]
     Pages[0] = "AI Owner"
     Pages[1] = "Owner Limits"
@@ -44,7 +47,7 @@ Event OnConfigInit()
 EndEvent
 
 Int Function GetVersion()
-    Return 2
+    Return 3
 EndFunction
 
 ; SkyUI хранит Pages (и CurrentVersion) В СЕЙВЕ: скрипт обновился, а старый
@@ -56,8 +59,12 @@ EndFunction
 ; вкладок всегда соответствует текущему скрипту, что бы ни лежало в сейве.
 ; При любом будущем изменении списка вкладок - дописать сюда (и в
 ; OnConfigInit), версию GetVersion() поднять.
+; PETPLAY-AI (0.18.3): ModName лежит в сейве так же, как Pages, - имя мода
+; ставится здесь тоже, безусловно: иначе на старом сейве в списке MCM
+; осталась бы прежняя «Mothra's Petplay AI». Версия 3 - переименование.
 Function MPN_EnsurePages()
     CheckVersion()
+    ModName = "ServitudeNet"
     Pages = new String[3]
     Pages[0] = "AI Owner"
     Pages[1] = "Owner Limits"
@@ -68,6 +75,9 @@ EndFunction
 Event OnVersionUpdate(Int a_version)
     If a_version >= 2
         Debug.Trace("[Petplay AI] MCM updated to v" + a_version + " - pages rebuilt")
+    EndIf
+    If a_version >= 3
+        Debug.Trace("[Petplay AI] MCM updated to v" + a_version + " - the mod is named ServitudeNet in the mod list")
     EndIf
 EndEvent
 
@@ -170,13 +180,8 @@ Function RenderOfferPage()
         AddFailedSection()
     EndIf
 
-    ; визит к двору (PetplayCourtVisit)
-    AddHeaderOption("Court matters")
-    String court = StorageUtil.GetStringValue(None, "MPN_CourtText", "")
-    If court == ""
-        court = "(nothing in this hold right now)"
-    EndIf
-    AddTextOption("", court)
+    ; PETPLAY-AI (0.18.0): отдельной секции "Court matters" нет - визит к двору
+    ; стоит строкой "Meeting with the Jarl" в списках сцен владельца
 
     ; висящее нарушение (Punish / Forgive)
     If StorageUtil.GetIntValue(None, "MPN_OffensePending", 0) > 0
@@ -421,7 +426,7 @@ Event OnOptionSelect(Int a_option)
         EndIf
     ElseIf a_option == oidClearOffense
         ; спасение сейва от "зависшего" нарушения (например, фантомного Debt
-        ; от BreakDeal-милосердия в версиях до 0.6.6): то же, что PetplayForgive,
+        ; от BreakDeal-милосердия в версиях до 0.6.6): то же, что ServitudeNetForgive,
         ; но решением игрока, без события
         pc_Owner ow = MPN_State.OwnerQ()
         pc_DealsQuest d = MPN_State.Deals()

@@ -115,6 +115,14 @@ Bool Function IsOwner(Actor akActor) Global
     Return akActor != None && akActor == Owner()
 EndFunction
 
+; Действие владельца может выполниться: AI-режим включён, SkyrimNet
+; совместим, говорит владелец. PETPLAY-AI (0.18.0): одна общая проверка для
+; маршрутизатора моста и стартов источников (прежде - две одинаковые копии
+; GuardOk в MPN_Actions и MPN_Scenes).
+Bool Function GuardOk(Actor akActor) Global
+    Return akActor != None && IsOn() && MPN_Compat.IsSkyrimNetCompatible() && IsOwner(akActor)
+EndFunction
+
 ; Имя питомца (игрока) для текстов событий.
 String Function PetName() Global
     Return Game.GetPlayer().GetDisplayName()

@@ -5,29 +5,26 @@ Scriptname MPN_Actions extends Quest
 (успех - постоянное событие, отказ - короткий фидбек для LLM).
 
 MP PLUGIN SECTION (инвариант 0.13.0): dispatch-слой. Пока тела всех
-Petplay*-действий - интеграция MP и живут здесь (при выделении MP в
-отдельный плагин переезжают в его скрипты; сами YAML-действия менять не
-должны); собственные ивенты ядра уже живут отдельно - MPN_Scenes
-(действие OwnerStartScene), этот слой их только спрашивает
-(NightRunning/IsCoreScene). Карта - docs/PATCH_NOTES.md, 0.13.0.}
+действий над ивентами Mothra's Petplay - интеграция MP и живут здесь (при
+выделении MP в отдельный плагин переезжают в его скрипты); собственные
+ивенты ядра живут отдельно - MPN_Scenes, этот слой их только спрашивает
+(NightRunning/StartPending). Карта - docs/PATCH_NOTES.md, 0.13.0.
+
+PETPLAY-AI (0.18.0): старт ивента по имени - не прямая цель YAML, а маршрут
+через мост. Действия слоя ServitudeNetScene / ServitudeNetRule /
+ServitudeNetErrand зовут маршрутизатор MPN_Bridge (StartScene / StartRule /
+StartErrand): он находит строку в массиве вида, проверяет правила ядра и по
+полю источника вызывает старт источника - отсюда StartEvent (сцены MP и
+визит к двору), PutRule, AssignErrand. Прямые цели YAML - только действия
+без ивента каталога: ServitudeNetCompleteRule / EndRule / BreakRule,
+PunishPet, Forgive, AdjustBond.}
 
 ; ===========================================================================
 ; Общая защита
 ; ===========================================================================
 
-; True, когда действие может выполниться: AI-режим включён, говорит владелец.
-Bool Function GuardOk(Actor akSpeaker)
-    If !MPN_State.IsOn()
-        Return False
-    EndIf
-    If !MPN_Compat.IsSkyrimNetCompatible()
-        Return False
-    EndIf
-    If !MPN_State.IsOwner(akSpeaker)
-        Return False
-    EndIf
-    Return True
-EndFunction
+; Общая проверка действия (AI-режим, совместимость SkyrimNet, говорит
+; владелец) - с 0.18.0 одна на все скрипты: MPN_State.GuardOk.
 
 Actor Function Pet()
     Return Game.GetPlayer()
@@ -56,15 +53,19 @@ EndFunction
 ; ===========================================================================
 
 ; PETPLAY-AI (0.17.0): во всех текстах владельцу и игроку сделка называется
-; RULE (действия слоя PetplayPutRule / CompleteRule / EndRule / BreakRule -
-; решение пользователя: владелец есть владелец, "deal" для него смысла не
-; имеет). Внутренние имена (OfferDeal, ключи MPN_Deal*, kind "d") оставлены:
-; они лежат в сейвах (MPN_Off|d|..., MPN_CD|d|...) и в API патча MP. Слово
-; deal владельцу и игроку не показывать.
+; RULE (решение пользователя: владелец есть владелец, "deal" для него смысла
+; не имеет). Слово deal владельцу и игроку не показывать.
+; PETPLAY-AI (0.18.0): внутренние имена дотянуты - функции названы по-новому
+; (PutRule / CompleteRule / EndRule / BreakRule), вид события в ядре - слово
+; "rule" (настройки игрока со старых ключей "d" перенесены - MPN_Blocks.
+; MigrateKeys). Остались в API патча MP и в истории: CompleteDealAI и прочие
+; *Deal* в patch/, ключи MPN_Deal*, ModEvent MPN_DealPhase, слова истории
+; deal| / event| / errand| (их читает патч).
 
-; Предложить сделку: устройства и таймер ставит Petplay, реплику говорит ИИ.
-Function OfferDeal(Actor akSpeaker, String asDealName)
-    If !GuardOk(akSpeaker)
+; Поставить правило: устройства и таймер ставит Petplay, реплику говорит ИИ.
+; Зовёт маршрутизатор моста (MPN_Bridge.StartRule) после правил ядра.
+Function PutRule(Actor akSpeaker, String asDealName)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_DealsQuest d = MPN_State.Deals()
@@ -79,10 +80,10 @@ Function OfferDeal(Actor akSpeaker, String asDealName)
     ; PETPLAY-AI (0.14.0): блок ЯДРА (off) - та же функция, что строит статус
     ; в каталоге; правда плагина (место, слот, окно повторов) - внутри
     ; ApplyDealAI, той же функцией, что строит каталог
-    String core = MPN_Blocks.CoreBlock("d", d.DealName(id), d.MPN_DealTags(id))
+    String core = MPN_Blocks.CoreBlock("rule", d.DealName(id), d.MPN_DealTags(id))
     If core != ""
-        MPN_Blocks.Trace("d", d.DealName(id), core)
-        MPN_Events.SendFeedback(MPN_Blocks.Refusal("d", d.DealName(id), core), akSpeaker, Pet())
+        MPN_Blocks.Trace("rule", d.DealName(id), core)
+        MPN_Events.SendFeedback(MPN_Blocks.Refusal("rule", d.DealName(id), core), akSpeaker, Pet())
         Return
     EndIf
     String err = d.ApplyDealAI(id)
@@ -93,13 +94,13 @@ Function OfferDeal(Actor akSpeaker, String asDealName)
     MPN_Events.SendDealEvent("offered", d.DealName(id), "locked on the pet for twelve hours", akSpeaker, Pet())
     ; PETPLAY-AI (0.16.0): кулдауны сделки (глобальный и её собственный)
     ; отсчитываются с момента приказа
-    MPN_Blocks.StartCooldowns("d", d.DealName(id))
+    MPN_Blocks.StartCooldowns("rule", d.DealName(id))
     NoteActivity("deal", d.DealName(id))
 EndFunction
 
-; Признать сделку выполненной: снять устройство, наградить, +bond.
-Function CompleteDeal(Actor akSpeaker, String asDealName)
-    If !GuardOk(akSpeaker)
+; Признать правило выполненным: снять устройство, наградить, +bond.
+Function CompleteRule(Actor akSpeaker, String asDealName)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_DealsQuest d = MPN_State.Deals()
@@ -121,9 +122,9 @@ Function CompleteDeal(Actor akSpeaker, String asDealName)
     NoteActivity("", "")
 EndFunction
 
-; Объявить сделку сломанной (нарушение записывается, наказание - на усмотрение ИИ).
-Function BreakDeal(Actor akSpeaker, String asDealName, String asReason)
-    If !GuardOk(akSpeaker)
+; Объявить правило сломанным (нарушение записывается, наказание - на усмотрение ИИ).
+Function BreakRule(Actor akSpeaker, String asDealName, String asReason)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_DealsQuest d = MPN_State.Deals()
@@ -147,11 +148,11 @@ Function BreakDeal(Actor akSpeaker, String asDealName, String asReason)
     NoteActivity("", "")
 EndFunction
 
-; Закончить идущую сделку по решению самого владельца - не вердикт:
+; Закончить идущее правило по решению самого владельца - не вердикт:
 ; устройства снимаются, за питомцем ничего не записывается. Милость,
 ; смена планов, серьёзные события - причина только для реплики ИИ.
-Function EndDeal(Actor akSpeaker, String asDealName, String asReason)
-    If !GuardOk(akSpeaker)
+Function EndRule(Actor akSpeaker, String asDealName, String asReason)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_DealsQuest d = MPN_State.Deals()
@@ -185,38 +186,32 @@ String mpnEventAnnounceName = ""   ; сцена, ожидающая подтве
 Actor mpnEventAnnounceOwner = None
 Bool mpnPendingCourt = False      ; визит к двору ждёт конца разговора (см. VisitCourt)
 
-; ИИ запускает событие Pet Project по имени из своего списка. Сцена после
-; запуска идёт штатными пакетами/диалогами мода - ИИ только принимает решение.
+; Старт сцены Mothra's Petplay (Pet Project) по имени. PETPLAY-AI (0.18.0):
+; зовёт маршрутизатор моста (MPN_Bridge.StartScene - цель YAML-действия
+; ServitudeNetScene) после правил ядра; имя - каноническое, из массива сцен.
+; Сцена после запуска идёт штатными пакетами/диалогами мода - ИИ только
+; принимает решение.
 ; PETPLAY-AI: запуск ОТЛОЖЕН до конца текущего разговора. Действие выполняется,
 ; пока владелец стоит в диалоге (реплика LLM), а пакеты события - включая
 ; force-greet со стартовой репликой сцены - не работают, пока НПС в диалоге.
 ; Квест события заводим, когда владелец свободен: тогда он сам подходит к
 ; игроку, и сцена играет свой штатный ход (hello-топик остаётся запасным входом).
 Function StartEvent(Actor akSpeaker, String asEventName)
-    If !GuardOk(akSpeaker)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pp_eventManager em = MPN_State.Em()
     If !em
         Return
     EndIf
-    If asEventName == "Deals"
-        MPN_Events.SendFeedback("Rules are yours to set directly - use PetplayPutRule instead.", akSpeaker, Pet())
-        Return
-    EndIf
-    ; PETPLAY-AI: слот Ярла стартом по имени не работает (hold ставит Begin),
-    ; визит к двору - отдельное действие
-    If asEventName == "Meeting with the Jarl"
-        MPN_Events.SendFeedback("Court visits have their own action - use PetplayCourtVisit.", akSpeaker, Pet())
-        Return
-    EndIf
     If asEventName == ""
         Return
     EndIf
-    ; PETPLAY-AI (0.13.0): "A night on display" - сцена ЯДРА (MPN_Scenes), не
-    ; Petplay: у неё своё действие - честно указываем, а не молчаливый foundered
-    If (Self as MPN_Scenes).IsCoreScene(asEventName)
-        MPN_Events.SendFeedback("The night on display is one of your own scenes - it starts with OwnerStartScene.", akSpeaker, Pet())
+    ; PETPLAY-AI: слот Ярла стартом по имени не работает (hold ставит Begin).
+    ; PETPLAY-AI (0.18.0): визит к двору - сцена "Meeting with the Jarl" в
+    ; общем массиве сцен, отдельного действия больше нет; её тело - VisitCourt
+    If asEventName == "Meeting with the Jarl"
+        VisitCourt(akSpeaker)
         Return
     EndIf
     ; PETPLAY-AI (0.14.0): строки сцены в каталоге нет - честный отказ сразу
@@ -231,10 +226,10 @@ Function StartEvent(Actor akSpeaker, String asEventName)
     ; и по памяти не запускается
     ; PETPLAY-AI (0.16.0): ядро отвечает и за занятость сценой (busy), и за
     ; кулдауны (cooldown) - ниже остались только очереди отложенных стартов
-    String core = MPN_Blocks.CoreBlock("e", asEventName, MPN_Blocks.RowTags(row))
+    String core = MPN_Blocks.CoreBlock("scene", asEventName, MPN_Blocks.RowTags(row))
     If core != ""
-        MPN_Blocks.Trace("e", asEventName, core)
-        MPN_Events.SendFeedback(MPN_Blocks.Refusal("e", asEventName, core), akSpeaker, Pet())
+        MPN_Blocks.Trace("scene", asEventName, core)
+        MPN_Events.SendFeedback(MPN_Blocks.Refusal("scene", asEventName, core), akSpeaker, Pet())
         Return
     EndIf
     ; PETPLAY-AI: питомец уже на ночной привязи (сцена ядра, см. 0.13.0):
@@ -269,7 +264,7 @@ Function StartEvent(Actor akSpeaker, String asEventName)
     ; событий - теперь её не пускает проверка места)
     String code = MPN_Blocks.RowCode(row)
     If code == "place" || code == "repeat"
-        MPN_Blocks.Trace("e", asEventName, code)
+        MPN_Blocks.Trace("scene", asEventName, code)
         MPN_Events.SendFeedback(MPN_Blocks.RowText(row) + ".", akSpeaker, Pet())
         Return
     EndIf
@@ -292,8 +287,12 @@ EndFunction
 ; должно - коронация (зеркало ванильного DebugStart). Встреча у ярла идёт
 ; по своему сценарию (поводок, трон, наблюдение, плата); реплику-подводку
 ; говорит ИИ. Старт отложен до конца разговора - как у сцен.
+; PETPLAY-AI (0.18.0): отдельного действия PetplayCourtVisit больше нет -
+; визит стоит в массиве сцен строкой "Meeting with the Jarl" (источник "mp",
+; вне выборки: пока в холде есть дело, строка всегда в списке владельца) и
+; стартует через StartEvent - маршрутизатор моста зовёт его для этой строки.
 Function VisitCourt(Actor akSpeaker)
-    If !GuardOk(akSpeaker)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_DealsQuest d = MPN_State.Deals()
@@ -304,17 +303,15 @@ Function VisitCourt(Actor akSpeaker)
     If !j9
         Return
     EndIf
-    ; PETPLAY-AI (0.14.0): блок ЯДРА (off) - как у остальных категорий; без
-    ; дела у двора действие PetplayCourtVisit владельцу и не показывается
-    ; (флаг MPN_CourtOpen)
-    String core = MPN_Blocks.CoreBlock("c", "Court visit", "town")
+    ; PETPLAY-AI (0.14.0): блок ЯДРА - как у остальных событий: без дела у
+    ; двора строка блокнута, и визит не стартует ни из списка, ни по памяти
+    String core = MPN_Blocks.CoreBlock("scene", "Meeting with the Jarl", "town")
     If core != ""
-        MPN_Blocks.Trace("c", "Court visit", core)
-        ; PETPLAY-AI (0.16.0): визит - сцена, и отказ его кулдауна назвал бы её
-        ; именем из каталога ("Court visit"); владельцу она знакома по строке
-        ; Lately и по отказу занятости как "Meeting with the Jarl" - его и
-        ; подставляем (решение пользователя 2026-12-12: текст тот же, что у сцен)
-        MPN_Events.SendFeedback(MPN_Blocks.Refusal("c", "Meeting with the Jarl", core), akSpeaker, Pet())
+        MPN_Blocks.Trace("scene", "Meeting with the Jarl", core)
+        ; PETPLAY-AI (0.16.0): визит - сцена, отказ получает текст СЦЕНЫ;
+        ; имя - "Meeting with the Jarl", как владелец знает его по строке
+        ; Lately (решение пользователя 2026-12-12)
+        MPN_Events.SendFeedback(MPN_Blocks.Refusal("scene", "Meeting with the Jarl", core), akSpeaker, Pet())
         Return
     EndIf
     Int h = j9.HoldHere()
@@ -380,9 +377,9 @@ Event OnUpdate()
         Actor own = em.spouse
         If err == ""
             ; PETPLAY-AI (0.16.0): визит к двору - сцена: пока идёт, ничего не
-            ; начинается, кулдауны - с его конца (ключ - строка каталога
-            ; kind "c", имя владельцу - как в истории, "Meeting with the Jarl")
-            MPN_Blocks.SceneBegan("c", "Meeting with the Jarl")
+            ; начинается, кулдауны - с его конца (ключ - строка каталога:
+            ; вид "scene", имя - как в истории, "Meeting with the Jarl")
+            MPN_Blocks.SceneBegan("scene", "Meeting with the Jarl")
             If own && h >= 0
                 MPN_Events.SendCourtStarted(j9.HoldName(h), own, Pet())
             EndIf
@@ -439,7 +436,7 @@ Event OnUpdate()
             ; умереть ещё внутри execute() - мёртвую не объявляем (её снимет
             ; ветвь смерти на первом «пинке»)
             If em.eventRunning && !MPN_Events.SlotDead(em, name)
-                MPN_Blocks.SceneBegan("e", name)
+                MPN_Blocks.SceneBegan("scene", name)
             EndIf
             ; PETPLAY-AI: «the scene begins» объявляем НЕ здесь, а на первом
             ; «пинке» (~5 с): если сцена - фальстарт (квест свернулся, не то
@@ -552,7 +549,7 @@ EndEvent
 ; ИИ посылает питомца на поручение: тип из меню, адресата и награду выбирает
 ; мод, устройства - по MCM-шансам; реплику говорит ИИ.
 Function AssignErrand(Actor akSpeaker, String asErrandType)
-    If !GuardOk(akSpeaker)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_PetQuests pq = MPN_State.PQ()
@@ -564,10 +561,10 @@ Function AssignErrand(Actor akSpeaker, String asErrandType)
     ; люди - город или дом; отказ прежний, дословно)
     String row = pq.MPN_ErrandRowByType(asErrandType)
     If row != ""
-        String core = MPN_Blocks.CoreBlock("r", MPN_Blocks.RowName(row), MPN_Blocks.RowTags(row))
+        String core = MPN_Blocks.CoreBlock("errand", MPN_Blocks.RowName(row), MPN_Blocks.RowTags(row))
         If core != ""
-            MPN_Blocks.Trace("r", MPN_Blocks.RowName(row), core)
-            MPN_Events.SendFeedback(MPN_Blocks.Refusal("r", MPN_Blocks.RowName(row), core), akSpeaker, Pet())
+            MPN_Blocks.Trace("errand", MPN_Blocks.RowName(row), core)
+            MPN_Events.SendFeedback(MPN_Blocks.Refusal("errand", MPN_Blocks.RowName(row), core), akSpeaker, Pet())
             Return
         EndIf
     EndIf
@@ -583,7 +580,7 @@ Function AssignErrand(Actor akSpeaker, String asErrandType)
     If row != ""
         cdName = MPN_Blocks.RowName(row)
     EndIf
-    MPN_Blocks.StartCooldowns("r", cdName)
+    MPN_Blocks.StartCooldowns("errand", cdName)
     NoteActivity("errand", asErrandType)
 EndFunction
 
@@ -593,7 +590,7 @@ EndFunction
 
 ; Наказать: механика Punish без сторибокса - реплику говорит ИИ.
 Function PunishPet(Actor akSpeaker, String asOffense, Float afBondLoss, Int aiTakeGold)
-    If !GuardOk(akSpeaker)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_Owner ow = MPN_State.OwnerQ()
@@ -610,9 +607,9 @@ EndFunction
 
 ; Похвалить или охладить: изменение bond с записью причины.
 ; Ограничения: разовое изменение -5..+5, не чаще одного раза в 3 игровых часа
-; (наказания через PetplayPunishPet кулдауном не связаны - это отдельное решение).
+; (наказания через ServitudeNetPunishPet кулдауном не связаны - это отдельное решение).
 Function AdjustBond(Actor akSpeaker, Float afChange, String asReason)
-    If !GuardOk(akSpeaker)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_Owner ow = MPN_State.OwnerQ()
@@ -642,7 +639,7 @@ EndFunction
 
 ; Простить: снять висящее нарушение без наказания.
 Function ForgiveOffense(Actor akSpeaker)
-    If !GuardOk(akSpeaker)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     pc_Owner ow = MPN_State.OwnerQ()

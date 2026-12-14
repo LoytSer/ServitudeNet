@@ -5,36 +5,43 @@ Scriptname MPN_Events Hidden
 не используем: они требуют регистрации при каждой загрузке и в дашборде
 отображаются сырой строкой.}
 
-; --- типы событий (видны нейросети в контексте сцены) ---
+; --- типы событий (видны нейросети в контексте сцены; в истории SkyrimNet
+; тип показывается с пробелами вместо подчёркиваний - "ServitudeNet bond") ---
+; PETPLAY-AI (0.18.2): типы названы под имя мода - ServitudeNet_* вместо
+; petplay_* (решение пользователя 2026-12-14: в истории SkyrimNet мод должен
+; называться ServitudeNet). Прежние записи истории остаются со старыми
+; тегами - это история, её не переписываем. Настроек SkyrimNet, привязанных
+; к именам типов, нет (config/Events.yaml наших типов не знает) - ничего не
+; осиротело. PETPLAY-AI (0.18.3): имя мода в тексте событий SendAIEvent -
+; тоже ServitudeNet (согласовано с пользователем).
 ; PETPLAY-AI (0.17.0): для владельца сделки - rules (решение пользователя),
-; поэтому и тип события petplay_rule. Прежние записи в памяти SkyrimNet
-; остаются с прежним тегом petplay_deal - это история, её не переписываем.
+; поэтому и тип события ..._rule; до этого был petplay_deal.
 String Function TypeDeal() Global
-    Return "petplay_rule"
+    Return "ServitudeNet_rule"
 EndFunction
 
 String Function TypeOffense() Global
-    Return "petplay_offense"
+    Return "ServitudeNet_offense"
 EndFunction
 
 String Function TypePunishment() Global
-    Return "petplay_punishment"
+    Return "ServitudeNet_punishment"
 EndFunction
 
 String Function TypeBond() Global
-    Return "petplay_bond"
+    Return "ServitudeNet_bond"
 EndFunction
 
 String Function TypeAI() Global
-    Return "petplay_ai"
+    Return "ServitudeNet_ai"
 EndFunction
 
 String Function TypeEvent() Global
-    Return "petplay_event"
+    Return "ServitudeNet_event"
 EndFunction
 
 String Function TypeErrand() Global
-    Return "petplay_errand"
+    Return "ServitudeNet_errand"
 EndFunction
 
 ; --- отправка ---
@@ -100,9 +107,9 @@ Function SendBondEvent(Float change, Float value, String reason, Actor akOwner, 
 EndFunction
 
 Function SendAIEvent(Bool enabled, Actor akOwner, Actor akPet) Global
-    String text = "Mothra's Petplay AI control disabled: the mod's own scripts decide again."
+    String text = "ServitudeNet control disabled: the mod's own scripts decide again."
     If enabled
-        text = "Mothra's Petplay AI control enabled: the owner now decides rules and punishments himself, in his own words."
+        text = "ServitudeNet control enabled: the owner now decides rules and punishments himself, in his own words."
     EndIf
     SkyrimNetApi.RegisterEvent(TypeAI(), text, akOwner, akPet)
 EndFunction
@@ -171,8 +178,10 @@ Function SendCrownIdea(String holdName, Actor akOwner, Actor akPet) Global
 EndFunction
 
 ; Короткое событие-обратная связь для LLM (например, отказ действия).
+; PETPLAY-AI (0.18.2): тип короткоживущего события - тоже под имя мода
+; (был "petplay"); идентификатор события mpn_feedback прежний.
 Function SendFeedback(String text, Actor akOwner, Actor akPet) Global
-    SkyrimNetApi.RegisterShortLivedEvent("mpn_feedback", "petplay", text, "", 15000, akOwner, akPet)
+    SkyrimNetApi.RegisterShortLivedEvent("mpn_feedback", "ServitudeNet_feedback", text, "", 15000, akOwner, akPet)
 EndFunction
 
 ; Поручения (pet quests): владелец дал поручение нейросети или питомец

@@ -796,7 +796,8 @@ endFunction
 ; eventList, включая блокнутую (прежде - пул только из стартуемых,
 ; MPN_EventMenuLines). "Deals" исключён - сделки ИИ ведёт сам; "Meeting
 ; with the Jarl" стартом по имени не работает (hold ставит только Begin) -
-; визит к двору идёт действием PetplayCourtVisit. Фильтр локации (данж,
+; визит к двору мост кладёт отдельной строкой массива сцен (действием
+; ServitudeNetScene, с 0.18.0; его тело в MPN_Actions - VisitCourt). Фильтр локации (данж,
 ; wilderness) и окно повторов теперь решает ядро (MPN_Blocks) по тегам и
 ; коду; статусы и выборку "x из y" строит мост.
 string[] function MPN_EventCatalog()

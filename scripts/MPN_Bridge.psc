@@ -23,7 +23,7 @@ Float dungeonLeftRT = 0.0    ; реальное время выхода из д�
 Bool nudgePending = False    ; позыв, вооружённый из MCM (ждёт закрытия меню)
 Float nudgeArmedRT = 0.0     ; реальное время вооружения позыва (защита от зависания)
 Bool triggerPending = False  ; вызов ивента, вооружённый из панели "Trigger now" (0.16.2; ждёт закрытия панели)
-String triggerKind = ""      ; род вызванного ивента (d/e/o/r/c) и его имя
+String triggerKind = ""      ; вид вызванного ивента (rule/scene/errand) и его имя
 String triggerName = ""
 Float triggerArmedRT = 0.0   ; реальное время вооружения вызова (защита от зависания)
 Float lastStoryThoughtRT = -999.0  ; реальное время последней мысли по сторибоксу (анти-спам)
@@ -58,6 +58,14 @@ Function OnGameLoaded()
     ; PETPLAY-AI (0.15.2): признак "сборка статусов идёт" не переживает
     ; загрузку - сейв мог быть сделан посреди сборки (см. MPN_Blocks.Begin)
     MPN_Blocks.Commit("")
+    ; PETPLAY-AI (0.18.0): флаги видимости действий - с нуля до первой сборки.
+    ; В сейве прошлой версии список статусов ещё старого формата (вид - буква
+    ; источника), и маршрутизатор не нашёл бы в нём имени. Вернёт их первый
+    ; тик моста. Флаги отдельных действий сцены ядра и двора ушли вместе с
+    ; действиями - их ключи снимаем.
+    PublishKindFlags(0, 0)         ; PETPLAY-AI (0.18.1): глобальная форма и зеркало на владельце
+    StorageUtil.UnSetIntValue(None, "MPN_CanOwnScene")
+    StorageUtil.UnSetIntValue(None, "MPN_CourtOpen")
     MPN_MarkGuards()              ; стражи рядом при загрузке - сразу с меткой
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): сейв со «висящим» событием лечим при загрузке
     ; PETPLAY-AI (0.16.2): вызов, вооружённый из панели, не переживает загрузку -
@@ -134,7 +142,9 @@ EndFunction
 ; в ядро (scripts/MPN_Scenes.psc, сцена "A night on display") и стала
 ; полноценным ивентом: попадает в скоуп через каталог (SceneCatalog),
 ; стартует
-; действием ядра OwnerStartScene; авто-спас инн-сцены MP УДАЛЁН (решение
+; вместе со всеми сценами действием ServitudeNetScene через маршрутизатор
+; моста (0.18.0; до него - действием ядра OwnerStartScene); авто-спас
+; инн-сцены MP УДАЛЁН (решение
 ; пользователя): при смерти сцены MP владелец получает только честный
 ; foundered-отчёт. Будильник ночи - MPN_Scenes.OnLoadRearm.
 ; ===========================================================================
@@ -204,6 +214,9 @@ Function ActivateAIMode(Bool reassert)
         Return
     EndIf
     SaveChances(d, em)
+    ; PETPLAY-AI (0.19.0): лимит правил - настройка ядра; на первом запуске
+    ; на этом сейве она берёт значение слайдера MP
+    AdoptMaxRules(d)
     ; события Pet Project: все случайные входы в ноль
     em.breakfastChance = 0
     em.wakeUpChance = 0
@@ -237,12 +250,9 @@ Function DeactivateAIMode()
     StorageUtil.SetIntValue(None, MPN_State.KeyAI(), 0)
     aiActive = False
     UnregisterForUpdate()
-    ; PETPLAY-AI (0.14.0): тик остановлен - закрываем категории, чтобы
-    ; действия слоя не оставались доступными по старым флагам
-    StorageUtil.SetIntValue(None, "MPN_CanScene", 0)
-    StorageUtil.SetIntValue(None, "MPN_CanOwnScene", 0)
-    StorageUtil.SetIntValue(None, "MPN_CanErrand", 0)
-    StorageUtil.SetIntValue(None, "MPN_CourtOpen", 0)
+    ; PETPLAY-AI (0.14.0): тик остановлен - закрываем виды, чтобы действия
+    ; слоя не оставались доступными по старым флагам
+    PublishKindFlags(0, 0)
     ; PETPLAY-AI (0.16.0): флаг сцены - тоже закрыть: вне AI-режима блоки ядра
     ; не действуют, не оставляем после себя "сцена идёт" (она могла кончиться,
     ; пока режим был выключен - крючки работают только в AI-режиме)
@@ -272,6 +282,12 @@ Function SaveChances(pc_DealsQuest d, pp_eventManager em)
     StorageUtil.SetIntValue(None, "MPN_CH_dealPoll", d.ChancePoll)
     StorageUtil.SetIntValue(None, "MPN_CH_weightTalks", d.WeightTalks as Int)
     StorageUtil.SetIntValue(None, "MPN_CH_arousalTalks", d.ArousalTalks as Int)
+    ; PETPLAY-AI (0.19.0): лимит правил переехал в ядро (MPN_MaxRules).
+    ; Слайдер MP "Deals at the same time" - ванильная настройка: сохраняем
+    ; вместе с прочими, вернётся при выключении AI-режима
+    If !StorageUtil.HasIntValue(None, "MPN_CH_maxActive")
+        StorageUtil.SetIntValue(None, "MPN_CH_maxActive", d.MaxActive)
+    EndIf
     StorageUtil.SetIntValue(None, MPN_State.KeySavedChances(), 1)
 EndFunction
 
@@ -291,7 +307,29 @@ Function RestoreChances(pc_DealsQuest d, pp_eventManager em)
     d.ChancePoll = StorageUtil.GetIntValue(None, "MPN_CH_dealPoll", 10)
     d.WeightTalks = StorageUtil.GetIntValue(None, "MPN_CH_weightTalks", 1) == 1
     d.ArousalTalks = StorageUtil.GetIntValue(None, "MPN_CH_arousalTalks", 1) == 1
+    ; PETPLAY-AI (0.19.0): лимит MP - каким был до AI-режима (пока режим
+    ; включён, мост держит его равным MPN_MaxRules). Сохранён не на всяком
+    ; сейве: на тех, где AI-режим включили до 0.19.0, - только если успели
+    If StorageUtil.HasIntValue(None, "MPN_CH_maxActive")
+        d.MaxActive = StorageUtil.GetIntValue(None, "MPN_CH_maxActive", d.MaxActive)
+    EndIf
     StorageUtil.UnSetIntValue(None, MPN_State.KeySavedChances())
+EndFunction
+
+; PETPLAY-AI (0.19.0): настройка лимита правил пришла из слайдера MP ("Deals
+; at the same time"). На первом запуске на этом сейве наша настройка
+; (MPN_MaxRules) берёт его значение, а само оно помечается как ванильное -
+; вернётся в MP, когда AI-режим выключат. Идемпотентно: зовётся при каждом
+; включении AI-режима (в том числе повторном после загрузки).
+Function AdoptMaxRules(pc_DealsQuest d)
+    If StorageUtil.HasIntValue(None, "MPN_MaxRules")
+        Return
+    EndIf
+    MPN_Blocks.SetMaxRules(d.MaxActive)
+    If !StorageUtil.HasIntValue(None, "MPN_CH_maxActive")
+        StorageUtil.SetIntValue(None, "MPN_CH_maxActive", d.MaxActive)
+    EndIf
+    Debug.Trace("[Petplay AI] max rules taken from Petplay's slider: " + MPN_Blocks.MaxRules())
 EndFunction
 
 ; ===========================================================================
@@ -486,11 +524,11 @@ Event OnMPNCourt(String strArg, Float numArg)
         SkyrimNetApi.DirectNarration("It is done: your pet is the Crown Pet of " + holdName + " - nothing a pet may do is a crime for them there. Let your pet hear their new standing from your lips.", owner, PlayerRef)
     ElseIf reason == "crownpending"
         MPN_Events.SendCrownIdea(holdName, owner, PlayerRef)
-        SkyrimNetApi.DirectNarration("The Thane's seal of " + holdName + ", and your pet's name in its register - together they could make your pet the Crown's own. Take them to the court when you see fit (PetplayCourtVisit).", owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("The Thane's seal of " + holdName + ", and your pet's name in its register - together they could make your pet the Crown's own. Take them to the court when you see fit (ServitudeNetScene: 'Meeting with the Jarl').", owner, PlayerRef)
     ElseIf reason == "crown"
-        SkyrimNetApi.DirectNarration("You are in " + holdName + ", and the Crown Pet pledge is due: your Thane-pet should kneel at its court and rise as the Crown's own (PetplayCourtVisit).", owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("You are in " + holdName + ", and the Crown Pet pledge is due: your Thane-pet should kneel at its court and rise as the Crown's own (ServitudeNetScene: 'Meeting with the Jarl').", owner, PlayerRef)
     Else
-        SkyrimNetApi.DirectNarration("You've arrived in " + holdName + " with your pet, and they are not registered in its court yet. Whether to present them to the Jarl - now or at all - is your decision (PetplayCourtVisit).", owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("You've arrived in " + holdName + " with your pet, and they are not registered in its court yet. Whether to present them to the Jarl - now or at all - is your decision (ServitudeNetScene: 'Meeting with the Jarl').", owner, PlayerRef)
     EndIf
 EndEvent
 
@@ -664,6 +702,10 @@ Function PublishSnapshot()
     If owner != markedOwner
         If markedOwner
             StorageUtil.UnSetIntValue(markedOwner, MPN_State.KeyIsOwner())
+            ; PETPLAY-AI (0.18.1): зеркало флагов видов (PublishKindFlags)
+            ; прежнему владельцу не оставляем
+            StorageUtil.UnSetIntValue(markedOwner, "MPN_CanScene")
+            StorageUtil.UnSetIntValue(markedOwner, "MPN_CanErrand")
         EndIf
         If owner
             StorageUtil.SetIntValue(owner, MPN_State.KeyIsOwner(), 1)
@@ -749,6 +791,13 @@ Function PublishSnapshot()
     ; PETPLAY-AI (0.15.2): новый список собирается в свободном буфере (sk) и
     ; в конце становится живым (Commit) - читатели не видят его наполовину.
     ; "" = другая сборка ещё идёт: этот тик ничего не публикует.
+    ; PETPLAY-AI (0.19.0): правила на питомце - список пула ДО сборки статусов:
+    ; CoreBlock читает его на каждой строке правил (правило на питомце -
+    ; код "active"; число строк - счётчик лимита MPN_MaxRules). Лимит решает
+    ; ядро, поэтому лимит MP держим равным нашему - иначе его слайдер резал
+    ; бы раньше нашего. [MP PLUGIN SECTION]
+    PublishRulesNow(d)
+    d.MaxActive = MPN_Blocks.MaxRules()
     String sk = MPN_Blocks.Begin()
     If sk == ""
         Return
@@ -759,23 +808,30 @@ Function PublishSnapshot()
         StorageUtil.UnSetIntValue(None, "MPN_Resample")
         StorageUtil.StringListClear(None, "MPN_SampleAll")
     EndIf
-    MPN_Blocks.AddKind("d", MPN_State.MPDealCatalog(), True, sk)
-    MPN_Blocks.AddKind("e", MPN_State.MPEventCatalog(), True, sk)
+    ; PETPLAY-AI (0.18.0): один массив на ВИД - rule, scene, errand. Откуда
+    ; событие, говорит не вид, а поле источника строки ("core" / "mp"): все
+    ; сцены - плагина, ядра и визит к двору - лежат в одном массиве "scene".
+    ; Аргументы AddKind слева направо: вид, каталог источника, участвует ли
+    ; в выборке, буфер, источник. Последний - старый вид (буква до 0.18.0):
+    ; пока у источника не стоит флаг переноса, AddKind перекладывает настройки
+    ; игрока со старых ключей (MPN_Blocks.LegacyKind / MigrateKeys)
+    MPN_Blocks.AddKind("rule", MPN_State.MPDealCatalog(), True, sk, "mp", MPN_Blocks.LegacyKind("mp", "d"))
+    MPN_Blocks.AddKind("scene", MPN_State.MPEventCatalog(), True, sk, "mp", MPN_Blocks.LegacyKind("mp", "e"))
     MPN_Scenes scn = Self as MPN_Scenes
     If scn
-        MPN_Blocks.AddKind("o", scn.SceneCatalog(), True, sk)
+        MPN_Blocks.AddKind("scene", scn.SceneCatalog(), True, sk, "core", MPN_Blocks.LegacyKind("core", "o"))
+        MPN_Blocks.KeysMigrated("core")
     EndIf
-    MPN_Blocks.AddKind("r", MPN_State.MPErrandCatalog(), True, sk)
+    MPN_Blocks.AddKind("errand", MPN_State.MPErrandCatalog(), True, sk, "mp", MPN_Blocks.LegacyKind("mp", "r"))
     pc_PetQuests pq = MPN_State.PQ()
     If pq
         StorageUtil.SetStringValue(None, "MPN_ErrandText", pq.MPN_CurrentErrandText())
     EndIf
     ; court-материя текущего холда: незарегистрирован / пора коронации
-    ; (двор - тоже ивент каталога, kind "c", вне выборки). PETPLAY-AI
-    ; (0.14.1): блок двора стоит ДО PublishHistory (фильтр строки Lately
+    ; (двор - строка массива сцен, вне выборки; см. ниже). PETPLAY-AI
+    ; (0.14.1): строка двора стоит ДО PublishHistory (фильтр строки Lately
     ; сверяется со строками статуса двора - они уже должны существовать);
-    ; на выборку, витрины и флаги это не влияет: двор не бывает "avail",
-    ; флаги читают scope+hidden, которые двор имеет сразу
+    ; на выборку это не влияет: двор не бывает "avail"
     ppc_customEvent09 j9 = d.JarlSlot()
     String court = ""
     String courtBlock = "place|there is no court here - this is decided inside the walls of a hold capital"
@@ -793,32 +849,51 @@ Function PublishSnapshot()
             EndIf
         EndIf
     EndIf
-    StorageUtil.SetStringValue(None, "MPN_CourtText", court)
-    ; PETPLAY-AI (0.14.0): без дела у двора PetplayCourtVisit владельцу
-    ; не показывается (кейс 12/07: визит к двору по памяти, хотя в этом
-    ; холде делать нечего)
+    ; PETPLAY-AI (0.18.0): двор - строка массива сцен "Meeting with the Jarl"
+    ; (источник "mp"). Отдельного блока промпта, отдельного действия и
+    ; флага MPN_CourtOpen больше нет. Вне выборки: пока в холде есть дело,
+    ; строка доступна и сразу стоит в списке сцен владельца - так же, как
+    ; прежде дело двора показывалось своим блоком. Без дела строка блокнута,
+    ; и визит не стартует ни из списка, ни по памяти (кейс 12/07)
     String[] courtRows = Utility.CreateStringArray(1)
-    courtRows[0] = MPN_Blocks.Row("Court visit", "town", courtBlock, court)
-    MPN_Blocks.AddKind("c", courtRows, False, sk)
-    ; PETPLAY-AI (0.14.0): флаги категорий для eligibilityRules действий
-    ; слоя: категория блокнута целиком - действие владелец не видит вовсе
-    StorageUtil.SetIntValue(None, "MPN_CanScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("e", sk)))
-    StorageUtil.SetIntValue(None, "MPN_CanOwnScene", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("o", sk)))
-    StorageUtil.SetIntValue(None, "MPN_CanErrand", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("r", sk)))
-    StorageUtil.SetIntValue(None, "MPN_CourtOpen", MPN_Blocks.Flag(MPN_Blocks.AnyAvail("c", sk)))
+    String courtLine = ""
+    If court != ""
+        courtLine = "Meeting with the Jarl - " + court
+    EndIf
+    courtRows[0] = MPN_Blocks.Row("Meeting with the Jarl", "town", courtBlock, courtLine)
+    MPN_Blocks.AddKind("scene", courtRows, False, sk, "mp", MPN_Blocks.LegacyKind("mp", "c"), "Court visit")
+    ; перенос настроек MP сделан: все его каталоги (сделки, сцены, поручения,
+    ; двор) обработаны в этой сборке. Ставим флаг, только когда все три
+    ; квеста MP на месте - иначе его настройки переедут, когда он появится
+    If d && MPN_State.Em() && MPN_State.PQ()
+        MPN_Blocks.KeysMigrated("mp")
+    EndIf
+    ; PETPLAY-AI (0.19.0): лимит ядра закрыл все правила - причина пустого
+    ; списка владельца (строка "none: ..." в промпте) называет его, а не то,
+    ; что нашёл MP. Мгновенные правила под лимит не попадают: пока хоть одно
+    ; доступно, список не пуст и причина остаётся от MP
+    If MPN_Blocks.Count("rule", "avail", sk) == 0 && MPN_Blocks.RulesOn() >= MPN_Blocks.MaxRules()
+        StorageUtil.SetStringValue(None, "MPN_WhyNoDeal", "rule limit reached (" + MPN_Blocks.RulesOn() + "/" + MPN_Blocks.MaxRules() + ")")
+    EndIf
+    ; PETPLAY-AI (0.14.0): флаги видов для eligibilityRules действий слоя:
+    ; вид блокнут целиком - действие владельцу не показывается вовсе. Любой
+    ; неблокнутый ивент вида (в скоупе, скрытый или ещё до выборки) открывает
+    ; действие - скрытые владелец зовёт по имени
+    PublishKindFlags(MPN_Blocks.Flag(MPN_Blocks.AnyAvail("scene", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("errand", sk)))
     ; прилипчивая выборка N из доступных (ключи "kind|name")
     String[] sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), offerN)
     ; PETPLAY-AI (0.11.0): гарантия "хотя бы одна сцена" (решение
     ; пользователя): среди сцен (плагина и ядра) есть только то, что МОЖЕТ
     ; начаться здесь; если выборка не взяла ни одной - меняем одну позицию
     ; на случайную сцену, чтобы у владельца всегда был вариант
-    String[] evKeys = MPN_Blocks.AvailKeys("eo", sk)
+    String[] evKeys = MPN_Blocks.AvailKeys("scene", sk)
     If evKeys.Length > 0 && sample.Length > 0
         Bool hasEv = False
         Int gi = 0
         While gi < sample.Length && !hasEv
-            ; PETPLAY-AI (0.15.2): kind сравниваем целиком, не подстрокой "e|"
-            hasEv = MPN_Blocks.KindMatch("eo", MPN_Blocks.Field(sample[gi], 0))
+            ; PETPLAY-AI (0.15.2): вид сравниваем целиком; с 0.18.0 все сцены -
+            ; один вид "scene"
+            hasEv = MPN_Blocks.KindMatch("scene", MPN_Blocks.Field(sample[gi], 0))
             gi += 1
         EndWhile
         If !hasEv
@@ -828,19 +903,20 @@ Function PublishSnapshot()
     WriteSampleList("MPN_SampleAll", sample)
     ; доступенные из выборки - "scope", остальные доступные - "hidden"
     MPN_Blocks.MarkScope(sample, sk)
-    ; витрины промпта: только то, что в скоупе; total = всё доступное
-    StorageUtil.SetStringValue(None, "MPN_DealMenu", MPN_Blocks.Menu("d", "scope", sk))
-    StorageUtil.SetIntValue(None, "MPN_DealShown", MPN_Blocks.Count("d", "scope", sk))
-    StorageUtil.SetIntValue(None, "MPN_DealTotal", MPN_Blocks.Count("d", "scope", sk) + MPN_Blocks.Count("d", "hidden", sk))
-    WriteSampleList("MPN_SampleDeals", MPN_Blocks.Lines("d", "scope", sk))
-    StorageUtil.SetStringValue(None, "MPN_EventMenu", MPN_Blocks.Menu("eo", "scope", sk))
-    StorageUtil.SetIntValue(None, "MPN_EventShown", MPN_Blocks.Count("eo", "scope", sk))
-    StorageUtil.SetIntValue(None, "MPN_EventTotal", MPN_Blocks.Count("eo", "scope", sk) + MPN_Blocks.Count("eo", "hidden", sk))
-    WriteSampleList("MPN_SampleEvents", MPN_Blocks.Lines("eo", "scope", sk))
-    StorageUtil.SetStringValue(None, "MPN_ErrandMenu", MPN_Blocks.Menu("r", "scope", sk))
-    StorageUtil.SetIntValue(None, "MPN_ErrandShown", MPN_Blocks.Count("r", "scope", sk))
-    StorageUtil.SetIntValue(None, "MPN_ErrandTotal", MPN_Blocks.Count("r", "scope", sk) + MPN_Blocks.Count("r", "hidden", sk))
-    WriteSampleList("MPN_SampleErrands", MPN_Blocks.Lines("r", "scope", sk))
+    ; витрины промпта: только то, что в скоупе; total = всё доступное. Ключи
+    ; витрин не переименованы (их читают 0350, MCM и панель); виды - новые
+    StorageUtil.SetStringValue(None, "MPN_DealMenu", MPN_Blocks.Menu("rule", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_DealShown", MPN_Blocks.Count("rule", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_DealTotal", MPN_Blocks.Count("rule", "scope", sk) + MPN_Blocks.Count("rule", "hidden", sk))
+    WriteSampleList("MPN_SampleDeals", MPN_Blocks.Lines("rule", "scope", sk))
+    StorageUtil.SetStringValue(None, "MPN_EventMenu", MPN_Blocks.Menu("scene", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_EventShown", MPN_Blocks.Count("scene", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_EventTotal", MPN_Blocks.Count("scene", "scope", sk) + MPN_Blocks.Count("scene", "hidden", sk))
+    WriteSampleList("MPN_SampleEvents", MPN_Blocks.Lines("scene", "scope", sk))
+    StorageUtil.SetStringValue(None, "MPN_ErrandMenu", MPN_Blocks.Menu("errand", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_ErrandShown", MPN_Blocks.Count("errand", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_ErrandTotal", MPN_Blocks.Count("errand", "scope", sk) + MPN_Blocks.Count("errand", "hidden", sk))
+    WriteSampleList("MPN_SampleErrands", MPN_Blocks.Lines("errand", "scope", sk))
 
     ; висящее нарушение (пока нейросеть не решила)
     Int pending = ow.Debt
@@ -889,6 +965,37 @@ EndFunction
 ; (крючки работают только в AI-режиме), сцена кончилась нестандартно. Кулдауны
 ; отсюда НЕ стартуют - их пускает только честный конец сцены.
 ; [MP PLUGIN SECTION: читает менеджер событий Mothra's Petplay]
+; [MP PLUGIN SECTION] PETPLAY-AI (0.19.0): правила на питомце - список пула
+; (MPN_Blocks.RulesNowBegin / RulesNowAdd): по каждому занятому слоту MP -
+; имя и статус двумя голосами. Игроку (панель): "Active - 5 h left",
+; "Completed - report to your owner", "Broken - report to your owner".
+; Владельцу (отказ на повторный приказ) - те же слова, что в его строке
+; "Rules on the pet" (MPN_DealsText). Фазы MP: 1 идёт, 2 выдержано (ждёт
+; слова), 3 сорвано (ждёт слова). Какой-то статус уйдёт - меняется только
+; эта функция: ядро и страница панели знают лишь список.
+Function PublishRulesNow(pc_DealsQuest d)
+    d.Setup()                   ; слоты могут ещё не быть созданы в этом сеансе
+    MPN_Blocks.RulesNowBegin()
+    Int i = 0
+    While i < d.MAX_SLOTS
+        Int id = d.SlotDeal(i)
+        If id > 0
+            String toPlayer = "Active - " + d.SlotText(i)
+            String toOwner = "active, " + d.SlotText(i)
+            Int phase = d.MPN_SlotPhase(i)
+            If phase == 2
+                toPlayer = "Completed - report to your owner"
+                toOwner = "kept, awaiting your word"
+            ElseIf phase == 3
+                toPlayer = "Broken - report to your owner"
+                toOwner = "broken, awaiting your word"
+            EndIf
+            MPN_Blocks.RulesNowAdd(d.DealName(id), toPlayer, toOwner)
+        EndIf
+        i += 1
+    EndWhile
+EndFunction
+
 Function SyncSceneFlag()
     Bool real = False
     String nm = ""
@@ -918,34 +1025,65 @@ EndFunction
 ; страховки флага (обычно ключ называет MPN_Actions в момент старта).
 ; Только ивент каталога владельца: сцена, начатая без его приказа (сцены
 ; брака, отладочный запуск), кулдаунов не запускает - ключ пустой.
-; [MP PLUGIN SECTION: "Meeting with the Jarl" - событие Mothra's Petplay,
-; в каталоге ему соответствует строка двора kind "c" - та же связка, что
+; [MP PLUGIN SECTION: "Meeting with the Jarl" - событие Mothra's Petplay, в
+; массиве сцен ему соответствует строка двора - та же связка, что
 ; в PublishHistory]
 String Function RunningSceneKey(String name, Bool own)
     MPN_Scenes scn = Self as MPN_Scenes
     If own && scn
-        Return "o|" + scn.SceneNightName()
+        Return "scene|" + scn.SceneNightName()
     EndIf
-    If name == "Meeting with the Jarl"
-        Return "c|Court visit"
-    EndIf
-    If MPN_Blocks.StatusHas("e", name)
-        Return "e|" + name
+    ; PETPLAY-AI (0.18.0): все сцены - один вид "scene"; имя менеджера событий
+    ; ("Meeting with the Jarl" у визита к двору) - оно же имя строки массива
+    If MPN_Blocks.StatusHas("scene", name)
+        Return "scene|" + name
     EndIf
     Return ""
+EndFunction
+
+; PETPLAY-AI (0.14.0, 0.18.1): флаги видов для eligibilityRules действий слоя
+; (MPN_CanScene / MPN_CanErrand): вид блокнут целиком - SkyrimNet не предлагает
+; владельцу это действие вовсе. Пишем на глобальную форму и ЗЕРКАЛОМ на
+; актера-владельца: условия действий читают зеркало через "currentActor" - эта
+; форма доказана в игре (условие MPN_IsOwner), а "none" в условии доказано
+; только сравнением с нулём (примеры HWS). Глобальная копия - для шаблонов
+; промптов и диагностики. Владельца нет (не успел определиться после загрузки)
+; - пишем тому, кто помечен прошлой сессией, чтобы снять его старое зеркало.
+Function PublishKindFlags(Int canScene, Int canErrand)
+    StorageUtil.SetIntValue(None, "MPN_CanScene", canScene)
+    StorageUtil.SetIntValue(None, "MPN_CanErrand", canErrand)
+    Actor ow = MPN_State.Owner()
+    If !ow
+        ow = markedOwner
+    EndIf
+    If ow
+        StorageUtil.SetIntValue(ow, "MPN_CanScene", canScene)
+        StorageUtil.SetIntValue(ow, "MPN_CanErrand", canErrand)
+    EndIf
 EndFunction
 
 ; PETPLAY-AI (0.15.2): диагностика одной строкой - что владелец увидит в
 ; списках после этой сборки. Пишется в Papyrus-лог, когда картина ИЗМЕНИЛАСЬ
 ; (после загрузки - всегда): по логу видно, были ли у владельца списки и что
 ; их опустошало. Пример: "rules 5/32, scenes 4/18, errands 1/4; out of the
-; lists: 3 blocked (place 3), 41 not drawn; place class 0".
+; lists: 3 blocked (place 3), 41 not drawn; place class 0; actions offered:
+; scene 1, errand 1".
 Function TraceSnapshot(String sk)
+    ; PETPLAY-AI (0.18.1): флаги видов - ровно то, что читают условия действий
+    ; слоя (зеркало на актере-владельце); нет владельца - нет и действий
+    Int canScene = 0
+    Int canErrand = 0
+    Actor ow = MPN_State.Owner()
+    If ow
+        canScene = StorageUtil.GetIntValue(ow, "MPN_CanScene", 0)
+        canErrand = StorageUtil.GetIntValue(ow, "MPN_CanErrand", 0)
+    EndIf
     String line = "rules " + StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) \
         + ", scenes " + StorageUtil.GetIntValue(None, "MPN_EventShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_EventTotal", 0) \
         + ", errands " + StorageUtil.GetIntValue(None, "MPN_ErrandShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_ErrandTotal", 0) \
         + "; out of the lists: " + MPN_Blocks.Count("", "blocked", sk) + " blocked (" + MPN_Blocks.BlockedCodes(sk) + "), " \
-        + MPN_Blocks.Count("", "hidden", sk) + " not drawn; place class " + StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
+        + MPN_Blocks.Count("", "hidden", sk) + " not drawn; place class " + StorageUtil.GetIntValue(None, "MPN_LocClass", 0) \
+        + "; actions offered: scene " + canScene + ", errand " + canErrand
     If line != lastTrace
         lastTrace = line
         Debug.Trace("[Petplay AI] owner sees: " + line)
@@ -989,20 +1127,17 @@ Function PublishHistory(String sk)
             ; занятый слот, не то место, фейл, выключено), в строку не
             ; попадает. Ивента нет в текущем каталоге (нет строки статуса -
             ; блок не подтверждён) - запись остаётся: исторический факт, не
-            ; предложение. Визит к двору записан в историю сценой "Meeting
-            ; with the Jarl", в статусе он - kind "c" под именем "Court
-            ; visit" - сверяемся по нему.
+            ; предложение. Слова истории - прежние (их читает патч MP):
+            ; "deal" - правило, "event" - сцена, "errand" - поручение. Визит
+            ; к двору записан сценой "Meeting with the Jarl" - с 0.18.0 под
+            ; этим же именем он стоит в массиве сцен, особого случая нет.
             Bool skip = False
             If kind == "deal"
-                skip = MPN_Blocks.StatusBlocked("d", what, sk)
+                skip = MPN_Blocks.StatusBlocked("rule", what, sk)
             ElseIf kind == "event"
-                If what == "Meeting with the Jarl"
-                    skip = MPN_Blocks.StatusBlocked("c", "Court visit", sk)
-                Else
-                    skip = MPN_Blocks.StatusBlocked("eo", what, sk)
-                EndIf
+                skip = MPN_Blocks.StatusBlocked("scene", what, sk)
             Else
-                skip = MPN_Blocks.StatusBlocked("r", what, sk)
+                skip = MPN_Blocks.StatusBlocked("errand", what, sk)
             EndIf
             If !skip
                 Int tl = StringUtil.GetLength(e) - p2 - 1
@@ -1373,14 +1508,107 @@ EndFunction
 ; что владелец видит в своих списках.
 String Function TriggerText(String kind, String name, Actor owner, String pet)
     String who = owner.GetDisplayName()
-    If kind == "d"
+    If kind == "rule"
         Return who + " decides to set the '" + name + "' rule for " + pet + "."
-    ElseIf kind == "r"
+    ElseIf kind == "errand"
         Return who + " decides to send " + pet + " on the '" + name + "' errand."
-    ElseIf kind == "c"
-        Return who + " decides to take " + pet + " to the court."
     EndIf
     Return who + " decides to start the '" + name + "' scene with " + pet + "."
+EndFunction
+
+; ===========================================================================
+; МАРШРУТИЗАТОР (0.18.0): цели YAML-действий, стартующих ивент, -
+; ServitudeNetScene / ServitudeNetRule / ServitudeNetErrand
+; ===========================================================================
+; Владелец зовёт ивент по имени; откуда ивент - дело мода, не нейросети: для
+; неё все ивенты одного вида - "свои". Путь один: найти строку в массиве
+; вида -> правила ядра (та же CoreBlock и те же тексты отказа, что стоят в
+; строке статуса) -> по полю источника вызвать старт источника. Источник
+; "core" - собственные сцены (MPN_Scenes, ядро); "mp" - интеграция Mothra's
+; Petplay (MPN_Actions, секция плагина). Новый плагин = свой каталог в
+; PublishSnapshot плюс одна строка в маршруте. Скрипт уже сидит на MPN_Quest
+; вместе со стартами источников, поэтому esp не меняется.
+
+; Общая часть маршрута: имя, как его назвал владелец, -> строка массива
+; вида; затем правила ядра. "" = владельцу уже отправлен отказ (нет такого
+; ивента либо блок), иначе строка статуса с каноническим именем и источником.
+String Function RouteResolve(Actor akSpeaker, String kind, String asName)
+    String row = MPN_Blocks.FindRow(kind, asName)
+    If row == ""
+        MPN_Events.SendFeedback("You know no " + kind + " called '" + asName + "'. Pick from your current list.", akSpeaker, PlayerRef)
+        Return ""
+    EndIf
+    String name = MPN_Blocks.StName(row)
+    String core = MPN_Blocks.CoreBlock(kind, name, MPN_Blocks.StTags(row))
+    If core != ""
+        MPN_Blocks.Trace(kind, name, core)
+        MPN_Events.SendFeedback(MPN_Blocks.Refusal(kind, name, core), akSpeaker, PlayerRef)
+        Return ""
+    EndIf
+    Return row
+EndFunction
+
+; ServitudeNetScene: сцена любого источника - плагина MP, собственная сцена
+; ядра ("A night on display"), визит к двору ("Meeting with the Jarl").
+Function StartScene(Actor akSpeaker, String asSceneName)
+    If !MPN_State.GuardOk(akSpeaker)
+        Return
+    EndIf
+    ; [MP PLUGIN SECTION] "Deals" - вход к сделкам в собственном меню MP:
+    ; владелец мог запомнить его как сцену
+    If asSceneName == "Deals"
+        MPN_Events.SendFeedback("Rules are yours to set directly - use ServitudeNetRule instead.", akSpeaker, PlayerRef)
+        Return
+    EndIf
+    String row = RouteResolve(akSpeaker, "scene", asSceneName)
+    If row == ""
+        Return
+    EndIf
+    If MPN_Blocks.StSource(row) == "core"
+        MPN_Scenes scn = Self as MPN_Scenes
+        If scn
+            scn.Launch(akSpeaker, MPN_Blocks.StName(row))
+        EndIf
+        Return
+    EndIf
+    ; [MP PLUGIN SECTION] источник "mp": сцену плагина и визит к двору
+    ; различает сам старт - у двора своё тело (MPN_Actions.VisitCourt)
+    MPN_Actions act = Self as MPN_Actions
+    If act
+        act.StartEvent(akSpeaker, MPN_Blocks.StName(row))
+    EndIf
+EndFunction
+
+; ServitudeNetRule: правило.
+Function StartRule(Actor akSpeaker, String asRuleName)
+    If !MPN_State.GuardOk(akSpeaker)
+        Return
+    EndIf
+    String row = RouteResolve(akSpeaker, "rule", asRuleName)
+    If row == ""
+        Return
+    EndIf
+    ; [MP PLUGIN SECTION] источник "mp": пока правила есть только у MP
+    MPN_Actions act = Self as MPN_Actions
+    If act
+        act.PutRule(akSpeaker, MPN_Blocks.StName(row))
+    EndIf
+EndFunction
+
+; ServitudeNetErrand: поручение.
+Function StartErrand(Actor akSpeaker, String asErrandName)
+    If !MPN_State.GuardOk(akSpeaker)
+        Return
+    EndIf
+    String row = RouteResolve(akSpeaker, "errand", asErrandName)
+    If row == ""
+        Return
+    EndIf
+    ; [MP PLUGIN SECTION] источник "mp": пока поручения есть только у MP
+    MPN_Actions act = Self as MPN_Actions
+    If act
+        act.AssignErrand(akSpeaker, MPN_Blocks.StName(row))
+    EndIf
 EndFunction
 
 ; Почему позыв не приходит прямо сейчас ("" = пора, ждём только доставки).

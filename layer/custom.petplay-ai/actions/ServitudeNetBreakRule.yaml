@@ -1,14 +1,14 @@
-name: PetplayBreakRule
+name: ServitudeNetBreakRule
 description: >-
   The verdict for a violated rule: {{ player.name }} failed it - took a device
   off without asking, weaseled out of the terms, defied you. The devices come
   off and the offense goes on the pet's record; punishing or forgiving
   afterwards is a separate decision. For a rule you simply want ended, use
-  PetplayEndRule instead.
+  ServitudeNetEndRule instead.
 
 questEditorId: MPN_Quest
 scriptName: MPN_Actions
-executionFunctionName: BreakDeal
+executionFunctionName: BreakRule
 
 parameterMapping:
   - type: speaker

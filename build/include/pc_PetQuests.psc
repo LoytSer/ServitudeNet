@@ -12,7 +12,8 @@ Scriptname pc_PetQuests extends Quest
 
  PETPLAY-AI (MothrasPetplayAI): в AI-режиме случайный выбор типа поручения
  и сторибоксы замолкают - тип и момент выбирает нейросеть через действие
- PetplayAssignErrand (MPN_AssignErrandAI), реплики говорит ИИ; просьба
+ PetplayAssignErrand (MPN_AssignErrandAI; с 0.18.0 действие называется
+ ServitudeNetErrand и идёт через маршрутизатор моста), реплики говорит ИИ; просьба
  питомца через меню мода уходит нейросети (см. PetAsked/MPN-* ниже).}
 
 
@@ -136,7 +137,7 @@ EndFunction
 ; ---------------------------------------------------------------------------
 Function PetAsked(Actor sp)
 	; PETPLAY-AI: в AI-режиме просьба уходит нейросети - тип и момент
-	; выбирает владелец (действие PetplayAssignErrand), не бросок кубика
+		; выбирает владелец (действие ServitudeNetErrand), не бросок кубика
 	If MPN_AIOn()
 		Deals().MPNNotifyPlayerAsk("quest")
 		Return
@@ -750,7 +751,7 @@ Form Function RandomJewelry()
 EndFunction
 
 ; ---------------------------------------------------------------------------
-; PETPLAY-AI: API для нейросети (действие PetplayAssignErrand -> MPN_Actions)
+; PETPLAY-AI: API для нейросети (действие ServitudeNetErrand -> мост -> MPN_Actions)
 ; ---------------------------------------------------------------------------
 
 ; Флаг AI-режима (тот же ключ, что у pc_Owner/pc_DealsQuest).

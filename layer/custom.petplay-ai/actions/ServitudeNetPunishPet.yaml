@@ -1,4 +1,4 @@
-name: PetplayPunishPet
+name: ServitudeNetPunishPet
 description: >-
   Carry out a punishment on {{ player.name }}: the bond drops by the amount
   you choose, and optionally a share of the pet's gold is taken as

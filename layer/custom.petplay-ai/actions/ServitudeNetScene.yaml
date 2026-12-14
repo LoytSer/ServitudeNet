@@ -1,19 +1,19 @@
-name: OwnerStartScene
+name: ServitudeNetScene
 description: >-
-  Start one of your OWN scenes with {{ player.name }} - the exact
-  name from your scene list. These are scenes of your own making: your
-  contraption, your call. It begins on its own once your talk is over.
-  One scene at a time.
+  Start one of your scenes with {{ player.name }}: the exact name from your
+  scene list. Begin it in the place and at the time its description names -
+  until then, say where you two are going. It begins on its own once your
+  talk is over. One scene at a time.
 
 questEditorId: MPN_Quest
-scriptName: MPN_Scenes
-executionFunctionName: StartCoreScene
+scriptName: MPN_Bridge
+executionFunctionName: StartScene
 
 parameterMapping:
   - type: speaker
   - type: dynamic
     name: sceneName
-    description: "Exact name of your own scene, e.g. 'A night on display'."
+    description: "Exact scene name from your scene list, e.g. 'Time in the Kennel' or 'A night on display'."
 
 eligibilityRules:
   - conditions:
@@ -25,8 +25,10 @@ eligibilityRules:
         arguments: ["currentActor"]
         comparisonOperator: "=="
         expectedValue: false
+      # 1 = at least one scene is not blocked. The flag is a mirror on the owner actor
+      # (MPN_Bridge.PublishKindFlags); currentActor is the owner by the first condition.
       - decoratorName: papyrus_util
-        arguments: ["GetIntValue", "none", "MPN_CanOwnScene", 0]
+        arguments: ["GetIntValue", "currentActor", "MPN_CanScene", 0]
         comparisonOperator: "=="
         expectedValue: 1
     logicalOperator: AND

@@ -4388,7 +4388,7 @@ String Function BreakDealAI(Int slot, String why)
 		Return "no rule in that slot"
 	EndIf
 	; PETPLAY-AI: вердикт за провал. Выдержанную сделку ломать нельзя -
-	; она ждёт слова (CompleteDeal). Сломанную модом (фаза 3) владелец
+	; она ждёт слова (CompleteRule). Сломанную модом (фаза 3) владелец
 	; может подтвердить досрочно - до авто-закрытия.
 	If slotPhase[slot] == 2
 		Return "it is already kept - it waits for your word and its reward, not a verdict"
@@ -4406,13 +4406,13 @@ EndFunction
 ; PETPLAY-AI: закончить идущую сделку по решению самого владельца (фаза 1):
 ; устройства снимаются, нарушение НЕ записывается, Debt не растёт -
 ; отмена из милости / смена планов, не вердикт. Выдержанная (фаза 2) ждёт
-; слова (CompleteDeal), сломанная (фаза 3) - уже вердикт или авто-закрытие.
+; слова (CompleteRule), сломанная (фаза 3) - уже вердикт или авто-закрытие.
 String Function EndDealAI(Int slot)
 	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
 		Return "no rule in that slot"
 	EndIf
 	If slotPhase[slot] == 2
-		Return "it is already kept - it waits for your word (PetplayCompleteRule), not an end"
+		Return "it is already kept - it waits for your word (ServitudeNetCompleteRule), not an end"
 	ElseIf slotPhase[slot] == 3
 		Return "it is already broken - the pet failed it"
 	EndIf
@@ -4654,9 +4654,14 @@ EndFunction
 ; PETPLAY-AI (0.14.0): теги сделки для правил ядра: heavy - сильно
 ; ограничивающие устройства (kind 2: armbinder, elbow, yoke, pet suit,
 ; straitjacket) - их правило данжа не пускает в подземелья.
+; PETPLAY-AI (0.19.0): instant - мгновенные сделки (kind 8 и 9 - сцены без
+; слота): под лимит правил ядра (MPN_MaxRules) не попадают, как не попадали
+; под MaxActive.
 String Function MPN_DealTags(Int id)
 	If DealKind(id) == 2
 		Return "heavy"
+	ElseIf DealInstant(id)
+		Return "instant"
 	EndIf
 	Return ""
 EndFunction
@@ -4714,4 +4719,16 @@ EndFunction
 
 Int Function SlotDeal(Int i)
 	Return slotDeal[i]
+EndFunction
+
+; PETPLAY-AI (0.19.0): фаза правила в слоте - 0 = слот пуст, иначе как у MP:
+; 1 идёт, 2 выдержано (ждёт слова владельца), 3 сорвано (ждёт слова). Читает
+; мост для списка правил на питомце (MPN_Blocks.RulesNowAdd): карточка
+; правила и блок "Active rules" панели Magelight. Тексты статусов мост
+; составляет сам - здесь только число.
+Int Function MPN_SlotPhase(Int i)
+	If i < 0 || i >= MAX_SLOTS || slotDeal[i] <= 0
+		Return 0
+	EndIf
+	Return slotPhase[i]
 EndFunction

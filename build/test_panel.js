@@ -80,13 +80,16 @@ function pressKey(key, keyCode) {
 }
 
 // One push of data, as MPN_UI.PushOnce sends it. cdGlobal: the global cooldown in game hours (the 14th core field).
-function push(gen, rows, ai, cdGlobal) {
+// maxRules: the limit of rules on the pet at once (the 15th core field; 3 unless given). onPet: the rules standing on
+// the pet, each [name, status] (the mpnOnPet record).
+function push(gen, rows, ai, cdGlobal, maxRules, onPet) {
   sandbox.mpnBegin();
   sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '1', '0', '0', String(gen),
-    String(cdGlobal === undefined ? 0 : cdGlobal)].join(SEP));
+    String(cdGlobal === undefined ? 0 : cdGlobal), String(maxRules === undefined ? 3 : maxRules)].join(SEP));
   sandbox.mpnSeen(['3', '3', ['Gag - a', 'Ask - b', 'Bondage - c'].join(SEP2), '', '2', '2', ['Walkies - a', 'A night on display - b'].join(SEP2),
-    '1', '1', ['Delivery - a'], '', '', 'the Gag rule (1 h ago)', 'none'].join(SEP));
-  var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off, r.cd || '0'].join(SEP); });
+    '1', '1', ['Delivery - a'], '', 'the Gag rule (1 h ago)', 'none'].join(SEP));
+  sandbox.mpnOnPet((onPet || []).map(function (r) { return r[0] + SEP + r[1]; }).join(SEP2));
+  var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off, r.cd || '0', r.src].join(SEP); });
   if (batch.length > 3) { sandbox.mpnRows(batch.slice(0, 3).join(SEP2)); }
   if (batch.length > 0) { sandbox.mpnRows(batch.slice(3).join(SEP2)); }
   sandbox.mpnEnd(String(rows.length));
@@ -106,12 +109,12 @@ function lastSent(cmd) {
 
 // The mod's records. Service tokens (k, s, c, cl) are exactly what MPN_Blocks produces.
 var ROWS = [
-  { k: 'd', n: 'Gag', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'Gag - keep quiet', d: 'Gag - keep quiet', w: 'Anywhere', off: '0' },
-  { k: 'd', n: 'Ask', s: 'hidden', c: '', cl: 'y', r: 'not available', t: 'Ask - something', d: 'Ask - something', w: 'Anywhere', off: '0' },
-  { k: 'e', n: 'Walkies', s: 'blocked', c: 'sense', cl: 'r', r: 'needs a town or a home', t: "The 'Walkies' scene does not begin here", d: 'Walkies - a walk', w: 'A town or a home', off: '0' },
-  { k: 'o', n: 'A night on display', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'A night on display - x', d: 'A night on display - x', w: 'Anywhere', off: '0' },
-  { k: 'r', n: 'Delivery', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'Delivery - carry', d: 'Delivery - carry', w: 'A town or a home', off: '0' },
-  { k: 'c', n: 'Court visit', s: 'blocked', c: 'place', cl: 'r', r: 'it does not begin here', t: 'there is no court here', d: '', w: 'A town or a home', off: '0' }
+  { k: 'rule', n: 'Gag', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'Gag - keep quiet', d: 'Gag - keep quiet', w: 'Anywhere', off: '0', src: 'mp' },
+  { k: 'rule', n: 'Ask', s: 'hidden', c: '', cl: 'y', r: 'not available', t: 'Ask - something', d: 'Ask - something', w: 'Anywhere', off: '0', src: 'mp' },
+  { k: 'scene', n: 'Walkies', s: 'blocked', c: 'sense', cl: 'r', r: 'needs a town or a home', t: "The 'Walkies' scene does not begin here", d: 'Walkies - a walk', w: 'A town or a home', off: '0', src: 'mp' },
+  { k: 'scene', n: 'A night on display', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'A night on display - x', d: 'A night on display - x', w: 'Anywhere', off: '0', src: 'core' },
+  { k: 'errand', n: 'Delivery', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'Delivery - carry', d: 'Delivery - carry', w: 'A town or a home', off: '0', src: 'mp' },
+  { k: 'scene', n: 'Meeting with the Jarl', s: 'blocked', c: 'place', cl: 'r', r: 'it does not begin here', t: 'there is no court here', d: '', w: 'A town or a home', off: '0', src: 'mp' }
 ];
 function copy(rows) {
   return rows.map(function (r) {
@@ -120,7 +123,7 @@ function copy(rows) {
     return u;
   });
 }
-// Papyrus keeps strings without regard to case: the game may hand the page "D" and "G" for "d" and "g".
+// Papyrus keeps strings without regard to case: the game may hand the page "RULE" and "G" for "rule" and "g".
 function upper(rows) {
   return copy(rows).map(function (r) { r.k = r.k.toUpperCase(); r.cl = r.cl.toUpperCase(); return r; });
 }
@@ -210,6 +213,8 @@ var body = html.split('<body>')[1].split('<' + 'script>')[0];
 check('the page body holds ONE element (the panel) - a second visible one would push it off centre',
   [body.slice(0, body.indexOf('<div id="panel">')).trim(), body.slice(body.lastIndexOf('</div>') + 6).trim()], ['', '']);
 check('no waiting screen left in the page', [html.indexOf('boot') >= 0, html.indexOf('Waiting for the mod') >= 0], [false, false]);
+check('the header names the mod ServitudeNet, and the old mod name is gone from the page',
+  [html.indexOf('<div class="title">ServitudeNet<span>Events panel</span></div>') >= 0, html.indexOf("Mothra's Petplay AI") >= 0], [true, false]);
 check('the frame is shown as soon as the page has loaded', byId.panel.className, 'on');
 check('without data: only "Ask the mod again" in the content', byId.main.textContent, 'Ask the mod again');
 check('without data: the legend is hidden', byId.legend.style.display, 'none');
@@ -222,16 +227,16 @@ check('without data: Escape closes the panel', lastSent('close'), { cmd: 'close'
 console.log('1. service tokens arrive in another case - this left the tabs empty in 0.15.1');
 push(1, upper(ROWS));
 check('data arrived: the frame is complete', [byId.panel.className, byId.legend.style.display, byId['tab-mp'].className], ['on', 'none', 'tab']);
-check('the other case is noted in the host log once', logs.filter(function (l) { return l.indexOf('a kind arrived as "D"') >= 0; }).length, 1);
+check('the other case is noted in the host log once', logs.filter(function (l) { return l.indexOf('a kind arrived as "RULE"') >= 0; }).length, 1);
 byId['tab-core'].fire('click');
 var viewRow = findIn(function (x) { return x.className === 'btnrow' && x.textContent.indexOf('Redraw the sample') >= 0; });
 check('core: "Ask the mod again" sits in the View row, after the other three', viewRow.children.map(function (c) { return c.textContent; }),
   ['What the owner sees', 'Redraw the sample', 'Re-enable all failed scenes', 'Ask the mod again']);
 byId['tab-mp'].fire('click');
-check('Mothra tab: by groups, in each group by state then name', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Walkies', 'Delivery', 'Court visit']);
-check('statuses in the same order', texts(byId.main, 'ev-s'), [LISTS, DRAWN, 'Needs a town or a home', LISTS, 'It does not begin here']);
+check('Mothra tab: by groups, in each group by state then name', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
+check('statuses in the same order', texts(byId.main, 'ev-s'), [LISTS, DRAWN, 'It does not begin here', 'Needs a town or a home', LISTS]);
 check('colour classes', texts(byId.main, 'ev').map(function () { return 0; }).length, 5);
-check('group headers', heads(), ['Rules', 'Scenes', 'Errands', 'Court']);
+check('group headers', heads(), ['Rules', 'Scenes', 'Errands']);
 check('no "Deals" on the tab', byId.main.textContent.indexOf('Deals') >= 0, false);
 check('no "Nothing here"', byId.main.textContent.indexOf('Nothing here right now.') < 0, true);
 byId['tab-own'].fire('click');
@@ -248,7 +253,7 @@ check('card: where it starts', byId.main.textContent.indexOf('Anywhere') >= 0, t
 var sw = switchOf('Enabled');
 check('card: the switch starts On', sw.textContent, 'On');
 sw.fire('click');
-check('sent: off (kind in lower case, the name untouched)', lastSent('off'), { cmd: 'off', kind: 'd', name: 'Gag', on: false });
+check('sent: off (kind in lower case, the name untouched)', lastSent('off'), { cmd: 'off', kind: 'rule', name: 'Gag', on: false });
 check('card: the switch reads Off', switchOf('Enabled').textContent, 'Off');
 check('card: chip text and colour', [findIn(function (x) { return x.className.split(' ').indexOf('chip') >= 0; }).textContent,
   findIn(function (x) { return x.className.split(' ').indexOf('chip') >= 0; }).className], ['Switched off by you', 'chip x']);
@@ -257,7 +262,7 @@ buttonByText('Back').fire('click');
 check('tab: the tile is dimmed', tile('Gag').className, 'ev x');
 check('tab: switched-off tile sorts last in its group', texts(byId.main, 'ev-n').slice(0, 2), ['Ask', 'Gag']);
 check('tab: the tile says so', texts(byId.main, 'ev-s')[1], 'Switched off by you');
-check('the names were never touched', texts(byId.main, 'ev-n'), ['Ask', 'Gag', 'Walkies', 'Delivery', 'Court visit']);
+check('the names were never touched', texts(byId.main, 'ev-n'), ['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
 
 console.log('3. the same build again - the switch stays; a newer build - the mod\'s state');
 push(1, upper(ROWS));
@@ -266,7 +271,7 @@ check('same build: still switched off', texts(byId.main, 'ev-s')[1], 'Switched o
 check('same build: stale note stays', texts(byId.main, 'stale').length, 1);
 push(2, upper(ROWS));
 byId['tab-mp'].fire('click');
-check('new build: the mod\'s state', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Walkies', 'Delivery', 'Court visit']);
+check('new build: the mod\'s state', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
 check('new build: stale note gone', texts(byId.main, 'stale').length, 0);
 
 console.log('4. "Try again here" for a scene that failed here');
@@ -295,6 +300,7 @@ buttonByText('What the owner sees').fire('click');
 check('seen: the lists', [byId.main.textContent.indexOf('Gag - a') >= 0, byId.main.textContent.indexOf('Delivery - a') >= 0], [true, true]);
 check('seen: the section names', heads(), ['Rules shown to the owner', 'Scenes shown to the owner', 'Errands shown to the owner', 'The rest of the owner\'s picture']);
 check('seen: rules on the pet', byId.main.textContent.indexOf('Rules on the pet') >= 0, true);
+check('seen: no separate court row - the court visit stands inside the scene list', byId.main.textContent.indexOf('Court matters') < 0, true);
 check('seen: no "Deals" on the screen', byId.main.textContent.indexOf('Deals') >= 0, false);
 check('seen: lately', byId.main.textContent.indexOf('the Gag rule (1 h ago)') >= 0, true);
 push(5, []);
@@ -303,11 +309,11 @@ check('no events: the note', byId.main.textContent.indexOf('Nothing here right n
 check('no events: the page log says so', [endLog().indexOf('rows 0 of 0') >= 0, endLog().indexOf('kinds {}') >= 0], [true, true]);
 push(6, upper(ROWS), 0);
 check('AI off: the tabs say so', byId.main.textContent.indexOf('AI mode is off') >= 0, true);
-check('the page log names the kinds as they arrived (lower-cased)', endLog().indexOf('kinds {"d":2,"e":1,"o":1,"r":1,"c":1}') >= 0, true);
+check('the page log names the kinds as they arrived (lower-cased)', endLog().indexOf('kinds {"rule":2,"scene":3,"errand":1}') >= 0, true);
 sandbox.mpnBegin();
-sandbox.mpnRows(['d', 'Gag', 'scope'].join(SEP));
+sandbox.mpnRows(['rule', 'Gag', 'scope'].join(SEP));
 sandbox.mpnEnd('1');
-check('a short record is dropped and logged', [lastSent('state').bad, logs[logs.length - 2].indexOf('3 fields instead of 11') >= 0], [1, true]);
+check('a short record is dropped and logged', [lastSent('state').bad, logs[logs.length - 2].indexOf('3 fields instead of 12') >= 0], [1, true]);
 
 console.log('6. the mod opens the panel again: start on the tabs, not on a card left open');
 push(7, upper(ROWS));
@@ -315,7 +321,7 @@ byId['tab-mp'].fire('click');
 tile('Gag').fire('click');
 check('a card is open', !!findIn(function (x) { return x.className === 'card'; }), true);
 sandbox.mpnOpen();
-check('mpnOpen: back on the tab, every event there', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Walkies', 'Delivery', 'Court visit']);
+check('mpnOpen: back on the tab, every event there', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
 pressKey('Escape', 27);
 check('on a tab: Escape asks the mod to close', lastSent('close'), { cmd: 'close' });
 
@@ -334,14 +340,14 @@ push(8, cd, 1, 36);
 check('core: the lists are marked to catch up when the page is drawn again', texts(byId.main, 'stale'), [STALE]);
 byId['tab-mp'].fire('click');
 check('tab: within its group an event on its cooldown sorts after the available ones and says how long is left',
-  [texts(byId.main, 'ev-n'), texts(byId.main, 'ev-s')], [['Ask', 'Gag', 'Walkies', 'Delivery', 'Court visit'],
-    [DRAWN, 'On cooldown - back in 3 days', 'Needs a town or a home', LISTS, 'It does not begin here']]);
+  [texts(byId.main, 'ev-n'), texts(byId.main, 'ev-s')], [['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery'],
+    [DRAWN, 'On cooldown - back in 3 days', 'It does not begin here', 'Needs a town or a home', LISTS]]);
 check('tab: it has the colour of a block that clears by itself', tile('Gag').className, 'ev r');
 tile('Ask').fire('click');
 check('card: the cooldown of the event is a number field, with "days" to its right',
   [!!numField('Cooldown'), numField('Cooldown').value, unitOf('Cooldown')], [true, '3', 'days']);
 typeInto('Cooldown', '4');
-check('card: the typed number went to the mod as command cd (kind in lower case, the name untouched)', lastSent('cd'), { cmd: 'cd', kind: 'd', name: 'Ask', value: 4 });
+check('card: the typed number went to the mod as command cd (kind in lower case, the name untouched)', lastSent('cd'), { cmd: 'cd', kind: 'rule', name: 'Ask', value: 4 });
 check('card: the field shows what was typed', numField('Cooldown').value, '4');
 check('card: the event\'s own state is still the mod\'s (only the cooldown was touched)',
   findIn(function (x) { return x.className.split(' ').indexOf('chip') >= 0; }).textContent, DRAWN);
@@ -371,8 +377,8 @@ console.log('8. a number field: typed on the keyboard, kept inside its range, ne
 push(11, upper(ROWS), 1, 24);
 byId['tab-core'].fire('click');
 check('core: every number setting is a field with a unit to its right', numberRows(),
-  [['The owner sees at most', '5', 'at a time'], ['Bar repeats of the last', '0', 'orders'], ['Global cooldown', '24', 'hours'],
-    ['Owner initiative: an urge every', '4', 'hours']]);
+  [['The owner sees at most', '5', 'at a time'], ['Bar repeats of the last', '0', 'orders'], ['Maximum rules', '3', 'on the pet at once'],
+   ['Global cooldown', '24', 'hours'], ['Owner initiative: an urge every', '4', 'hours']]);
 check('core: no - or + buttons', stepButtons(), []);
 check('the page styles the field and the unit', [html.indexOf('input.num {') >= 0, html.indexOf('.unit {') >= 0], [true, true]);
 check('the field asks the host\'s on-screen keyboard for the pad of digits, and "Done" for its Enter key',
@@ -443,25 +449,65 @@ tile('Ask').fire('click');
 var trig = buttonByText('Trigger now');
 check('card: the button is there, whatever the state of the event', !!trig, true);
 trig.fire('click');
-check('sent: trigger (kind in lower case, the name untouched)', lastSent('trigger'), { cmd: 'trigger', kind: 'd', name: 'Ask' });
+check('sent: trigger (kind in lower case, the name untouched)', lastSent('trigger'), { cmd: 'trigger', kind: 'rule', name: 'Ask' });
 check('the page changes nothing itself: the mod closes the panel, the owner\'s reaction is the answer',
   [!!numField('Cooldown'), !!buttonByText('Trigger now'), byId.main.textContent.indexOf('catch up') >= 0], [true, true, false]);
 var trigCards = [];
-['Walkies', 'Court visit', 'Delivery'].forEach(function (n) {
+['Walkies', 'Meeting with the Jarl', 'Delivery'].forEach(function (n) {
   buttonByText('Back').fire('click');
   tile(n).fire('click');
   buttonByText('Trigger now').fire('click');
   trigCards.push(lastSent('trigger'));
 });
-check('scenes, the court visit and errands too', trigCards,
-  [{ cmd: 'trigger', kind: 'e', name: 'Walkies' }, { cmd: 'trigger', kind: 'c', name: 'Court visit' }, { cmd: 'trigger', kind: 'r', name: 'Delivery' }]);
+check('scenes of the plugin, the court visit and errands too', trigCards,
+  [{ cmd: 'trigger', kind: 'scene', name: 'Walkies' }, { cmd: 'trigger', kind: 'scene', name: 'Meeting with the Jarl' }, { cmd: 'trigger', kind: 'errand', name: 'Delivery' }]);
 byId['tab-own'].fire('click');
 tile('A night on display').fire('click');
 buttonByText('Trigger now').fire('click');
-check('and the core\'s own scene', lastSent('trigger'), { cmd: 'trigger', kind: 'o', name: 'A night on display' });
+check('and the core\'s own scene', lastSent('trigger'), { cmd: 'trigger', kind: 'scene', name: 'A night on display' });
 push(21, copy(ROWS), 0, 0);
 check('AI off: nobody is sent anything to decide on - no button, and nothing more is asked',
   [!!buttonByText('Trigger now'), lastSent('trigger').name], [false, 'A night on display']);
+
+console.log('10. the limit of rules and the rules on the pet (0.19.0)');
+var ONPET = [['Gag', 'Active - 5 h left, 2 to drink'], ['Ask', 'Completed - report to your owner'], ['Bondage', 'Broken - report to your owner']];
+var lim = copy(ROWS);
+lim[0].s = 'blocked'; lim[0].c = 'active'; lim[0].cl = 'r'; lim[0].r = 'Active - 5 h left, 2 to drink';   // Gag: on the pet
+lim[1].s = 'blocked'; lim[1].c = 'limit'; lim[1].cl = 'r'; lim[1].r = 'The limit of rules is reached (3 of 3)';   // Ask: the limit holds
+push(30, lim, 1, 0, 3, ONPET);
+byId['tab-core'].fire('click');
+check('core: the limit of rules is a number field, with "on the pet at once" to its right',
+  [!!numField('Maximum rules'), numField('Maximum rules').value, unitOf('Maximum rules')], [true, '3', 'on the pet at once']);
+check('core: the block "Active rules" stands between the owner\'s settings and the blocks',
+  heads(), ['The owner', 'Active rules', 'Blocks', 'Owner initiative', 'View']);
+check('core: the rules on the pet, each with the status as the mod words it (the page adds nothing)',
+  [texts(byId.main, 'on-n'), texts(byId.main, 'on-s')],
+  [['Gag', 'Ask', 'Bondage'], ['Active - 5 h left, 2 to drink', 'Completed - report to your owner', 'Broken - report to your owner']]);
+typeInto('Maximum rules', '4');
+check('core: the typed limit went to the mod', lastSent('set'), { cmd: 'set', key: 'MPN_MaxRules', value: 4 });
+check('core: the field shows what was typed, without waiting for the mod', numField('Maximum rules').value, '4');
+push(30, lim, 1, 0, 4, ONPET);
+check('core: the lists are marked to catch up when the page is drawn again', texts(byId.main, 'stale'), [STALE]);
+typeInto('Maximum rules', '12');
+check('core: the limit stays inside 0-10', [numField('Maximum rules').value, lastSent('set').value], ['10', 10]);
+push(31, lim, 1, 0, 10, ONPET);
+check('core: a newer build brings the mod\'s limit, and the note is gone', [numField('Maximum rules').value, texts(byId.main, 'stale').length], ['10', 0]);
+byId['tab-mp'].fire('click');
+check('tab: a rule on the pet says so with the time left, in the colour of a block that clears by itself; a rule held by the limit names it',
+  [texts(byId.main, 'ev-n').slice(0, 2), texts(byId.main, 'ev-s').slice(0, 2), tile('Gag').className],
+  [['Ask', 'Gag'], ['The limit of rules is reached (3 of 3)', 'Active - 5 h left, 2 to drink'], 'ev r']);
+tile('Gag').fire('click');
+check('card of a rule on the pet: the chip carries its status',
+  findIn(function (x) { return x.className.split(' ').indexOf('chip') >= 0; }).textContent, 'Active - 5 h left, 2 to drink');
+check('card: the status line of the card says the same', texts(byId.main, 'kv').filter(function (t) { return t.indexOf('Status') === 0; })[0], 'StatusActive - 5 h left, 2 to drink');
+push(32, upper(ROWS), 1, 0, 3, []);
+byId['tab-core'].fire('click');
+check('core: no rules on the pet - the block says so', texts(byId.main, 'faint'), ['(none right now)']);
+push(33, upper(ROWS), 0, 0, 3, ONPET);
+check('AI off: the rules on the pet are not shown (only the AI keeps that list current); the limit field stays',
+  [heads().indexOf('Active rules') >= 0, !!numField('Maximum rules')], [false, true]);
+push(34, upper(ROWS), 1, 0, 0, []);
+check('core: the limit 0 is a number like any other', numField('Maximum rules').value, '0');
 
 console.log('\nRESULT: ' + (fails === 0 ? 'all passed' : fails + ' FAILED'));
 process.exit(fails === 0 ? 0 : 1);

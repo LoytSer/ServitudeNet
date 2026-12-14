@@ -1,4 +1,4 @@
-name: PetplayAssignErrand
+name: ServitudeNetErrand
 description: >-
   Send {{ player.name }} on an errand: the exact type from your errand list.
   The action is silent - the errand runs its own course (the journal tracks
@@ -6,13 +6,13 @@ description: >-
   One errand at a time.
 
 questEditorId: MPN_Quest
-scriptName: MPN_Actions
-executionFunctionName: AssignErrand
+scriptName: MPN_Bridge
+executionFunctionName: StartErrand
 
 parameterMapping:
   - type: speaker
   - type: dynamic
-    name: errandType
+    name: errandName
     description: "Exact errand name from your list: 'Delivery', 'Fetch', 'Solicitation' or 'Breeding'."
 
 eligibilityRules:
@@ -25,8 +25,10 @@ eligibilityRules:
         arguments: ["currentActor"]
         comparisonOperator: "=="
         expectedValue: false
+      # 1 = at least one errand is not blocked. The flag is a mirror on the owner actor
+      # (MPN_Bridge.PublishKindFlags); currentActor is the owner by the first condition.
       - decoratorName: papyrus_util
-        arguments: ["GetIntValue", "none", "MPN_CanErrand", 0]
+        arguments: ["GetIntValue", "currentActor", "MPN_CanErrand", 0]
         comparisonOperator: "=="
         expectedValue: 1
     logicalOperator: AND

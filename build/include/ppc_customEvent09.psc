@@ -10,7 +10,8 @@ Scriptname ppc_customEvent09 extends ppc_eventSlot
  PETPLAY-AI (MothrasPetplayAI): в AI-режиме визит к двору не запускается ни
  шансом JarlChance, ни вопросом первого визита - вместо этого владелец
  узнаёт о возможности (регистрация / коронация Crown Pet) через ModEvent
- "MPN_Court" и решает сам действием PetplayCourtVisit (MPN_Actions,
+ "MPN_Court" и решает сам сценой "Meeting with the Jarl" (действие
+ ServitudeNetScene -> мост -> MPN_Actions.VisitCourt,
  отложенный старт, дальнее зеркало DebugStart). Диалоговые просьбы питомца
  (pc_TIF_JarlRegister / pc_TIF_CrownAsk) работают как в ванили.}
 
@@ -300,7 +301,7 @@ Function Arrive(Int h)
 	Bool crownDue = CrownDue(h)
 	; PETPLAY-AI: в AI-режиме визит к ярлу не запускается ни шансом, ни
 	; вопросом первого визита - владелец узнаёт о возможности и решает сам
-	; (PetplayCourtVisit). Отказ игрока (asked=2, ещё до AI-режима)
+		; (сцена "Meeting with the Jarl", ServitudeNetScene). Отказ игрока (asked=2, ещё до AI-режима)
 	; уважается - не дёргаем владельца понапрасну.
 	If MPN_AIOn()
 		If crownDue

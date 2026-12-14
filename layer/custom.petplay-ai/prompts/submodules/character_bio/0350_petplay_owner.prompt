@@ -7,6 +7,8 @@
 {#
   Mothra's Petplay AI: состояние питомца для владельца. Всё читается напрямую из
   StorageUtil (ключи публикует MPN_Bridge каждые 10 секунд), поэтому всегда актуально.
+  PETPLAY-AI (0.18.0): блока "A court matter in this hold" нет - визит к двору стоит
+  строкой "Meeting with the Jarl" в списке сцен ниже.
 #}
 ### Your Pet
 - Bond with you: {{ papyrus_util("GetIntValue", "none", "MPN_Bond", 0) }} / 100 ({{ papyrus_util("GetStringValue", "none", "MPN_RankName", "") }}).
@@ -49,12 +51,6 @@
 
 #### Errands you can send your pet on{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
 {{ errandMenu }}
-{% endif %}
-{% set court = papyrus_util("GetStringValue", "none", "MPN_CourtText", "") %}
-{% if length(court) > 0 %}
-
-#### A court matter in this hold
-{{ court }}
 {% endif %}
 {% set petLaws = papyrus_util("GetStringValue", "none", "MPN_LawsText", "") %}
 {% if length(petLaws) > 0 %}

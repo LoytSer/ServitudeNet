@@ -113,6 +113,13 @@ String Function ViewName() Global
     Return "mpn_panel"
 EndFunction
 
+; Имя мода, каким его показывает Magelight (регистрация мода и карточка в
+; списке модов) - то же, что "name" в manifest.json.
+; PETPLAY-AI (0.18.3): ServitudeNet, прежде "Mothra's Petplay AI".
+String Function DisplayName() Global
+    Return "ServitudeNet"
+EndFunction
+
 ; Ключ клавиши панели (StorageUtil, DX scan code; 0 = нет)
 String Function KeyKey() Global
     Return "MPN_UIKey"
@@ -184,7 +191,7 @@ Int Function Setup()
     If !Available()
         Return 0
     EndIf
-    If !Magelight.RegisterMod(ModId(), "Mothra's Petplay AI")
+    If !Magelight.RegisterMod(ModId(), DisplayName())
         Debug.Trace("[Petplay AI] UI: Magelight refused the mod - " + Magelight.GetLastError(ModId()))
         Return 0
     EndIf
@@ -215,7 +222,7 @@ Function AddLauncher()
     If Magelight.GetVersion() < 11100
         Return
     EndIf
-    If !Magelight.SetLauncherEntry(uiView, "Mothra's Petplay AI", "", False, True)
+    If !Magelight.SetLauncherEntry(uiView, DisplayName(), "", False, True)
         Debug.Trace("[Petplay AI] UI: Magelight refused the mod list card - " + Magelight.GetLastError(ModId()))
     EndIf
 EndFunction
@@ -481,6 +488,9 @@ Function ApplySetting(String key, Float value)
             value = 24.0
         EndIf
         StorageUtil.SetFloatValue(None, key, value)
+    ElseIf key == "MPN_MaxRules"
+        ; PETPLAY-AI (0.19.0): лимит одновременных правил на питомце (вкладка Core)
+        MPN_Blocks.SetMaxRules(ClampInt(value as Int, 0, 10))
     ElseIf key == "MPN_NoDungeonInitiative" || key == "MPN_StoryBoxes" || key == "MPN_Rule|dungeon" || key == "MPN_Rule|sense"
         StorageUtil.SetIntValue(None, key, MPN_Blocks.Flag(value != 0.0))
     EndIf
@@ -532,6 +542,7 @@ Function PushOnce()
     Magelight.Call(uiView, "mpnBegin", "")
     Magelight.Call(uiView, "mpnCore", CoreRecord(sep))
     Magelight.Call(uiView, "mpnSeen", SeenRecord(sep, sep2))
+    Magelight.Call(uiView, "mpnOnPet", OnPetRecord(sep, sep2))
     Int n = StorageUtil.StringListCount(None, sk)
     Int sent = 0
     Int inCall = 0
@@ -567,10 +578,11 @@ Int Function RowsPerCall() Global
     Return 6
 EndFunction
 
-; Один ивент, 11 полей: kind, имя, состояние, код причины, класс цвета,
+; Один ивент, 12 полей: kind, имя, состояние, код причины, класс цвета,
 ; причина словами, текст статуса (строка промпта либо отказ владельцу),
 ; описание, где начинается, выключен игроком (1/0), собственный кулдаун в
-; игровых днях (0 = нет; 0.16.0). "" = пустая строка статуса.
+; игровых днях (0 = нет; 0.16.0), источник - core / mp (0.18.0: вкладка
+; события - это его источник). "" = пустая строка статуса.
 String Function EventRecord(String r, String sep)
     String name = MPN_Blocks.StName(r)
     If name == ""
@@ -582,7 +594,7 @@ String Function EventRecord(String r, String sep)
     Return kind + sep + name + sep + st + sep + code + sep + MPN_Blocks.UiClass(st, code) + sep \
         + ReasonLine(kind, name, code) + sep + MPN_Blocks.StText(r) + sep + MPN_Blocks.StDesc(r) + sep \
         + MPN_Blocks.WhereText(MPN_Blocks.StTags(r)) + sep + MPN_Blocks.Flag(MPN_Blocks.IsOff(kind, name)) + sep \
-        + MPN_Blocks.CdDays(kind, name)
+        + MPN_Blocks.CdDays(kind, name) + sep + MPN_Blocks.StSource(r)
 EndFunction
 
 ; Причина словами для карточки. "off" от источника (выключен собственными
@@ -596,11 +608,12 @@ String Function ReasonLine(String kind, String name, String code)
     Return MPN_Blocks.ReasonOf(kind, name, code)
 EndFunction
 
-; Общее, 14 полей: AI-режим, владелец, MP установлен, где мы, бюджет
+; Общее, 15 полей: AI-режим, владелец, MP установлен, где мы, бюджет
 ; выборки, окно повторов, правило данжа, правило смысла, инициатива (ч),
 ; тихо в данжах, сторибоксы, число записей о фейлах, номер сборки статусов
 ; (ген: изменился - данные уже учитывают изменения, сделанные из панели),
-; глобальный кулдаун в игровых часах (0 = нет; 0.16.0).
+; глобальный кулдаун в игровых часах (0 = нет; 0.16.0), лимит одновременных
+; правил на питомце (0-10; 0.19.0).
 String Function CoreRecord(String sep)
     String loc = "a town, a home or an ordinary interior"
     Int lc = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
@@ -614,7 +627,30 @@ String Function CoreRecord(String sep)
         + StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) + sep + StorageUtil.GetIntValue(None, "MPN_Rule|sense", 1) + sep \
         + (StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0) as Int) + sep + StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) + sep \
         + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog") + sep + MPN_Blocks.Generation() + sep \
-        + MPN_Blocks.CdGlobal()
+        + MPN_Blocks.CdGlobal() + sep + MPN_Blocks.MaxRules()
+EndFunction
+
+; PETPLAY-AI (0.19.0): правила на питомце - список пула (MPN_Blocks.RulesOn):
+; по строке "имя<sep>статус игроку" на каждое, строки через sep2; "" - правил
+; нет. Статус словами источника - страница только рисует. Список актуален,
+; пока включён AI-режим (его публикует тик моста): вне AI-режима отдаём
+; пустым, чтобы панель не показывала вчерашнее.
+String Function OnPetRecord(String sep, String sep2)
+    String t = ""
+    Int n = MPN_Blocks.RulesOn()
+    If !MPN_State.IsOn()
+        n = 0
+    EndIf
+    Int i = 0
+    While i < n
+        String r = StorageUtil.StringListGet(None, "MPN_RulesNow", i)
+        If i > 0
+            t += sep2
+        EndIf
+        t += MPN_Blocks.Field(r, 0) + sep + MPN_Blocks.Field(r, 1)
+        i += 1
+    EndWhile
+    Return t
 EndFunction
 
 String Function OwnerName()
@@ -625,10 +661,11 @@ String Function OwnerName()
     Return "nobody (no pet yet)"
 EndFunction
 
-; "What the owner sees" - те же ключи, что читает 0350. 14 полей: показано
-; сделок, всего, список сделок, почему нельзя новую сделку, показано сцен,
+; "What the owner sees" - те же ключи, что читает 0350. 13 полей: показано
+; правил, всего, список правил, почему нельзя новое правило, показано сцен,
 ; всего, список сцен, показано поручений, всего, список поручений, идущее
-; поручение, дело двора, строка Lately, сделки на питомце.
+; поручение, строка Lately, правила на питомце. PETPLAY-AI (0.18.0): поля
+; "дело двора" нет - визит к двору стоит строкой в списке сцен.
 String Function SeenRecord(String sep, String sep2)
     Return StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + sep + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) + sep \
         + ListText("MPN_SampleDeals", sep2) + sep + StorageUtil.GetStringValue(None, "MPN_WhyNoDeal", "") + sep \
@@ -636,7 +673,7 @@ String Function SeenRecord(String sep, String sep2)
         + ListText("MPN_SampleEvents", sep2) + sep \
         + StorageUtil.GetIntValue(None, "MPN_ErrandShown", 0) + sep + StorageUtil.GetIntValue(None, "MPN_ErrandTotal", 0) + sep \
         + ListText("MPN_SampleErrands", sep2) + sep \
-        + StorageUtil.GetStringValue(None, "MPN_ErrandText", "") + sep + StorageUtil.GetStringValue(None, "MPN_CourtText", "") + sep \
+        + StorageUtil.GetStringValue(None, "MPN_ErrandText", "") + sep \
         + StorageUtil.GetStringValue(None, "MPN_HistoryText", "") + sep + StorageUtil.GetStringValue(None, "MPN_Deals", "")
 EndFunction
 

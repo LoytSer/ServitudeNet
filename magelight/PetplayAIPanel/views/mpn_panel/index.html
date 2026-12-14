@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Mothra's Petplay AI - Events panel</title>
+<title>ServitudeNet - Events panel</title>
 <!--
-  The events panel of Mothra's Petplay AI on Magelight UI.
+  The events panel of ServitudeNet on Magelight UI.
   The mod's MPN_UI script shows the view and then feeds it record by record: window.mpnBegin(), window.mpnCore(rec),
-  window.mpnSeen(rec), window.mpnRows(rec) and window.mpnEnd(count) - plain text, no JSON. The buttons answer through
-  window.mpnCmd(json), which the script registered as a listener. The page holds no game logic: the mod sends
-  every event with its state and colour class already decided, the page only draws and reports clicks.
+  window.mpnSeen(rec), window.mpnOnPet(rec), window.mpnRows(rec) and window.mpnEnd(count) - plain text, no JSON. The
+  buttons answer through window.mpnCmd(json), which the script registered as a listener. The page holds no game logic:
+  the mod sends every event with its state and colour class already decided, the page only draws and reports clicks.
   The game is paused while the panel is up, and Papyrus crawls on a pause: the mod does not rebuild its lists from
   inside the panel. The page shows what the player switched itself and says that the lists catch up after the panel
   closes; the build number in the core record tells it when that happened.
@@ -23,8 +23,13 @@
   "Trigger now" on a card is a debug aid: the same as typing "<owner> decides to ..." into SkyrimNet's narration box
   by hand. The mod closes the panel and the owner hears it; whether the event starts is still the owner's call.
   The events of the mod are of three kinds, as the owner knows them: scenes, rules (a restriction for a stretch of
-  time) and errands. A tab is the source of its events (the Petplay plugin, or the core's own events), inside a tab
-  they stand by kind. The core's own "A night on display" is a scene: it stands under "Scenes" on the Own Events tab.
+  time) and errands; each event comes with its kind as a word. A tab is the source of its events (the Petplay plugin,
+  or the core's own events), inside a tab they stand by kind. The core's own "A night on display" is a scene: it
+  stands under "Scenes" on the Own Events tab. The visit to the Jarl's court is a scene of the Petplay plugin too
+  ("Meeting with the Jarl"): it stands under "Scenes" on that tab.
+  The limit of rules on the pet at once is the mod's own (set on Core). The rules standing on the pet are listed on
+  Core too ("Active rules"), each with the status as the mod words it; a rule that is on the pet says so on its tile
+  and its card instead of a reason for being blocked.
 -->
 <style>
   :root {
@@ -106,6 +111,10 @@
   .quote { color: var(--ink-soft); font-style: italic; line-height: 1.45; margin: 0.6em 0 0; }
   .desc { font-family: var(--serif); font-size: 1.08em; line-height: 1.5; margin: 0.3em 0 0.2em; }
   .line { line-height: 1.5; margin: 0.1em 0; }
+  /* A rule on the pet right now: its name and its status as the mod words it (the page adds no words of its own). */
+  .onpet { display: flex; align-items: baseline; margin: 0.3em 0; }
+  .on-n { font-family: var(--serif); font-size: 1.02em; color: var(--ink-strong); white-space: nowrap; }
+  .on-s { color: var(--ink-soft); font-size: 0.92em; margin-left: 14px; }
 
   .kv { margin: 0.25em 0; line-height: 1.4; }
   .kv .k {
@@ -181,7 +190,7 @@
 <body>
 <div id="panel">
   <div class="top">
-    <div class="title">Mothra's Petplay AI<span>Events panel</span></div>
+    <div class="title">ServitudeNet<span>Events panel</span></div>
     <div class="tools">
       <button type="button" class="tool" id="fontMinus">A-</button>
       <button type="button" class="tool" id="fontPlus">A+</button>
@@ -250,7 +259,9 @@
   // Colour classes as the mod sends them (MPN_Blocks.UiClass): g in the owner's lists, y available but not
   // drawn, r blocked until it clears by itself, x off or failed.
   var ORDER = { g: 0, y: 1, r: 2, x: 3 };
-  var GROUPS = { mp: [['d', 'Rules'], ['e', 'Scenes'], ['r', 'Errands'], ['c', 'Court']], own: [['o', 'Scenes']] };
+  // Groups inside a tab, by kind; a tab is the source of its events (the core's own tab is "own" in the page, "core" in the records).
+  var GROUPS = { mp: [['rule', 'Rules'], ['scene', 'Scenes'], ['errand', 'Errands']], own: [['scene', 'Scenes']] };
+  function tabOf(e) { return low(e.src) === 'core' ? 'own' : 'mp'; }
 
   // Papyrus keeps strings without regard to case (the first spelling the game met wins), JS compares strictly:
   // every service field (kind, state, code, colour class) is lower-cased as it arrives. Never the names.
@@ -276,10 +287,10 @@
     var cd = o.cd === undefined ? e.cd : o.cd;
     if (o.off === undefined) {
       // Only the cooldown was touched: whether the event is blocked still waits for the mod.
-      return { k: e.k, n: e.n, s: e.s, c: e.c, cl: e.cl, off: e.off, d: e.d, w: e.w, t: e.t, r: e.r, cd: cd };
+      return { k: e.k, n: e.n, s: e.s, c: e.c, cl: e.cl, off: e.off, d: e.d, w: e.w, t: e.t, r: e.r, cd: cd, src: e.src };
     }
     return { k: e.k, n: e.n, s: 'pending', c: o.off ? 'off' : '', cl: o.off ? 'x' : 'y', off: o.off, d: e.d, w: e.w, t: '', cd: cd,
-      r: o.off ? 'Switched off by you' : 'Refreshes when you close the panel' };
+      r: o.off ? 'Switched off by you' : 'Refreshes when you close the panel', src: e.src };
   }
   function statusLine(ev) {
     if (ev.s === 'scope') { return "In the owner's lists"; }
@@ -399,6 +410,26 @@
       function (v) { c.offer = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_OfferCount', value: v }); }));
     m.appendChild(numberRow('num-norepeat', 'Bar repeats of the last', 'orders', function () { return c.norepeat; }, 0, 10,
       function (v) { c.norepeat = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_NoRepeat', value: v }); }));
+    // How many rules may stand on the pet at once - the mod's own limit (0.19.0), it counts the rules of every source.
+    m.appendChild(numberRow('num-maxrules', 'Maximum rules', 'on the pet at once', function () { return c.maxRules; }, 0, 10,
+      function (v) { c.maxRules = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_MaxRules', value: v }); }));
+
+    // The rules on the pet right now, each with the status as the mod words it. Shown while the owner is decided by
+    // AI: only then does the mod keep this list current.
+    if (c.ai) {
+      m.appendChild(el('h3', '', 'Active rules'));
+      var on = S.onPet || [];
+      if (!on.length) {
+        m.appendChild(el('p', 'line faint', '(none right now)'));
+      } else {
+        for (var i = 0; i < on.length; i++) {
+          var p = el('p', 'onpet');
+          p.appendChild(el('span', 'on-n', text(on[i].n)));
+          p.appendChild(el('span', 'on-s', text(on[i].s)));
+          m.appendChild(p);
+        }
+      }
+    }
 
     m.appendChild(el('h3', '', 'Blocks'));
     m.appendChild(toggleRow('Restricting events stay out of dungeons', !!c.ruleDungeon, function (on) {
@@ -443,7 +474,7 @@
     GROUPS[which].forEach(function (g) {
       var items = [];
       for (var i = 0; i < all.length; i++) {
-        if (all[i].k === g[0]) { items.push(shown(all[i])); }
+        if (all[i].k === g[0] && tabOf(all[i]) === which) { items.push(shown(all[i])); }
       }
       if (!items.length) { return; }
       shownN += items.length;
@@ -545,7 +576,6 @@
     m.appendChild(el('h3', '', 'The rest of the owner\'s picture'));
     m.appendChild(kv('Rules on the pet', v.onPet || 'none'));
     if (v.errand) { m.appendChild(kv('Your pet is on the errand', v.errand)); }
-    m.appendChild(kv('Court matters', v.court || '(nothing in this hold right now)'));
     m.appendChild(kv('Lately with your pet', v.lately || 'nothing'));
   }
 
@@ -610,7 +640,7 @@
   // Fields are cut by the character with code 1, records and list lines by the one with code 2.
   var SEP = String.fromCharCode(1);
   var SEP2 = String.fromCharCode(2);
-  var core = null, seen = null, rows = [], gotChars = 0, badRows = 0;
+  var core = null, seen = null, onPet = [], rows = [], gotChars = 0, badRows = 0;
   var otherCase = null;   // a kind that arrived in a case other than lower - logged to the host log once
   var caseNoted = false;
   function num(v) { return parseInt(v, 10) || 0; }
@@ -619,16 +649,17 @@
   }
 
   window.mpnBegin = function () {
-    core = null; seen = null; rows = []; gotChars = 0; badRows = 0;
+    core = null; seen = null; onPet = []; rows = []; gotChars = 0; badRows = 0;
   };
   // AI mode, owner, Petplay installed, where we are, sample budget, repeat window, two block rules,
-  // initiative hours, quiet in dungeons, story boxes, failed-scene records, build number (gen), global cooldown hours.
+  // initiative hours, quiet in dungeons, story boxes, failed-scene records, build number (gen), global cooldown hours,
+  // the limit of rules on the pet at once.
   window.mpnCore = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
     core = { ai: num(f[0]), owner: f[1], petplay: num(f[2]), loc: f[3], offer: num(f[4]), norepeat: num(f[5]),
       ruleDungeon: num(f[6]), ruleSense: num(f[7]), initiative: num(f[8]), quietDungeon: num(f[9]),
-      storyBoxes: num(f[10]), failed: num(f[11]), gen: num(f[12]), cdGlobal: num(f[13]) };
+      storyBoxes: num(f[10]), failed: num(f[11]), gen: num(f[12]), cdGlobal: num(f[13]), maxRules: num(f[14]) };
     // A newer build already accounts for what the player changed here: the stand-ins are not needed any more.
     if (lastGen === null) {
       lastGen = core.gen;
@@ -638,29 +669,45 @@
       stale = false;
     }
   };
-  // "What the owner sees": the three sampled lists with their counts, the rest of the owner's picture.
+  // "What the owner sees": the three sampled lists with their counts, the rest of the owner's picture (the court
+  // visit stands inside the scene list - it is a scene).
   window.mpnSeen = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
     seen = { dealShown: num(f[0]), dealTotal: num(f[1]), deals: f[2] ? f[2].split(SEP2) : [], whyNoDeal: f[3],
       evShown: num(f[4]), evTotal: num(f[5]), events: f[6] ? f[6].split(SEP2) : [], errShown: num(f[7]),
-      errTotal: num(f[8]), errands: f[9] ? f[9].split(SEP2) : [], errand: f[10], court: f[11], lately: f[12], onPet: f[13] };
+      errTotal: num(f[8]), errands: f[9] ? f[9].split(SEP2) : [], errand: f[10], lately: f[11], onPet: f[12] };
+  };
+  // The rules on the pet right now: name, status as the mod words it. Several per call.
+  window.mpnOnPet = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    onPet = [];
+    var recs = a ? a.split(SEP2) : [];
+    for (var i = 0; i < recs.length; i++) {
+      var f = recs[i].split(SEP);
+      if (f.length !== 2) {
+        badRows++;
+        if (badRows <= 3) { log('a rule on the pet came in ' + f.length + ' fields instead of 2: ' + recs[i].slice(0, 160)); }
+        continue;
+      }
+      onPet.push({ n: f[0], s: f[1] });
+    }
   };
   // Event records, several per call: kind, name, state, block code, colour class, reason, status text,
-  // description, where it starts, switched off by the player, own cooldown in game days.
+  // description, where it starts, switched off by the player, own cooldown in game days, source (core / mp).
   window.mpnRows = function (arg) {
     var a = String(arg); gotChars += a.length;
     var recs = a.split(SEP2);
     for (var i = 0; i < recs.length; i++) {
       var f = recs[i].split(SEP);
-      if (f.length !== 11) {
+      if (f.length !== 12) {
         badRows++;
-        if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 11: ' + recs[i].slice(0, 160)); }
+        if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 12: ' + recs[i].slice(0, 160)); }
         continue;
       }
       if (f[0] !== low(f[0]) && otherCase === null) { otherCase = f[0]; }
       rows.push({ k: low(f[0]), n: f[1], s: low(f[2]), c: low(f[3]), cl: low(f[4]), r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]),
-        cd: num(f[10]) });
+        cd: num(f[10]), src: low(f[11]) });
     }
   };
   // The mod says how many records it sent.
@@ -675,7 +722,7 @@
       caseNoted = true;
       log('a kind arrived as ' + JSON.stringify(otherCase) + ' - the page lower-cases it');
     }
-    S = core ? { core: core, events: rows, seen: seen || {} } : null;
+    S = core ? { core: core, events: rows, seen: seen || {}, onPet: onPet } : null;
     render();
     send({ cmd: 'state', rows: rows.length, expect: expect, bad: badRows, chars: gotChars });
   };

@@ -15,15 +15,25 @@ Scriptname MPN_Blocks Hidden
   доступен, text = строка для промпта; иначе code причины и честный текст
   отказа; desc = описание ивента как в промпте - всегда, у блокнутого тоже
   (0.15.0, читает интерфейс);
-- список статусов по КАЖДОМУ ивенту: "kind|name|state|code|text|desc|tags".
-  Первые пять полей - как раньше (их читают меню промпта и MCM-диагностика),
-  desc и tags (0.15.0) - панель Magelight. С 0.15.2 список живёт в ДВУХ
+- список статусов по КАЖДОМУ ивенту:
+  "kind|name|state|code|text|desc|tags|source". Первые пять полей - как
+  раньше (их читают меню промпта и MCM-диагностика), desc и tags (0.15.0) -
+  панель Magelight, source (0.18.0) - источник ивента ("core" / "mp"): по
+  нему маршрутизатор моста (MPN_Bridge) решает, чей скрипт стартует событие.
+  С 0.15.2 список живёт в ДВУХ
   буферах ("MPN_Status" / "MPN_StatusB"): тик собирает новый в свободном и
   в конце делает его живым одним присваиванием (Begin / Commit / LiveKey) -
   MCM и панель никогда не видят недостроенный список;
-- флаги для eligibilityRules действий слоя: "MPN_CanScene" (сцены плагина),
-  "MPN_CanOwnScene" (сцены ядра), "MPN_CanErrand", "MPN_CourtOpen" - 1 = в
-  категории есть неблокнутое, 0 = действие владельцу не показывается;
+- флаги для eligibilityRules действий слоя: "MPN_CanScene" (сцены любого
+  источника), "MPN_CanErrand" - 1 = в виде есть неблокнутое, 0 = действие
+  владельцу не показывается. Лежат на None и зеркалом на актере-владельце -
+  действия читают зеркало (см. MPN_Bridge.PublishKindFlags);
+- правила на питомце и лимит (0.19.0, секция "Правила на питомце и лимит
+  правил"): список "MPN_RulesNow" ("имя|статус игроку|статус владельцу" по
+  каждому правилу, публикуют источники до сборки статусов) и настройка
+  "MPN_MaxRules" (0-10). Правило из списка блокнуто кодом "active" - на
+  карточке его статус; когда правил на питомце не меньше лимита, остальные
+  правила блокнуты кодом "limit";
 - фейлы: FormList "MPN_Failed|<имя сцены>" (Location-формы, где сцена умерла
   при старте) + журнал "MPN_FailedLog" ("имя|место|день");
 - кулдауны (0.16.0, см. секцию "Кулдауны и сцены"): "MPN_CD|<kind>|<name>"
@@ -35,13 +45,16 @@ Scriptname MPN_Blocks Hidden
   "MPN_SceneKey" ("kind|name" идущей сцены), "MPN_SceneName" (имя для
   отказов и панели).
 
-kind: d - сделка Mothra's Petplay (владельцу, в панели и в MCM она
-называется RULE - 0.17.0, решение пользователя; буква "d" оставлена: она в
-ключах настроек игрока в сейвах - MPN_Off|d|…, MPN_CD|d|…), e - сцена
-плагина, o - собственная сцена ядра ("A night on display"; с 0.17.0
-обозначена как scene везде: группа Scenes панели, список Scenes промпта),
-r - поручение, c - визит к двору. state: avail (доступен, выборка ещё не прошла), scope,
-hidden, blocked.
+kind (0.18.0) - ВИД события, одно слово на весь массив: rule - правило,
+scene - сцена (сцены плагина, собственная сцена ядра "A night on display" и
+визит к двору "Meeting with the Jarl" - один массив), errand - поручение.
+Откуда событие, говорит не вид, а поле source строки. Событие определяется
+парой "вид|имя" (ключи выборки, кулдаунов и выключений) - в массиве может
+стоять сколько угодно событий; имена в пределах вида общие для всех
+источников (одноимённое ядро не добавляет - строка в лог). До 0.18.0 видом
+была буква источника (d, e, o, r, c); настройки игрока со старых ключей
+переносятся при первой сборке (LegacyKind / MigrateKeys). state: avail
+(доступен, выборка ещё не прошла), scope, hidden, blocked.
 
 Причины блока. Ядро (CoreBlock): off (выключен игроком), failed (умерла при
 старте в этом месте - до ручного включения), busy (с 0.16.0: идёт сцена -
@@ -192,6 +205,19 @@ String Function CoreBlock(String kind, String name, String tags) Global
     If FailedHere(name)
         Return "failed"
     EndIf
+    ; PETPLAY-AI (0.19.0): правило уже стоит на питомце - идёт, выдержано или
+    ; сорвано, место занимает любое. Блокнут, пока владелец не снимет его
+    ; своим словом; на карточке - его статус из списка пула
+    If kind == "rule" && OnPetRow(name) != ""
+        Return "active"
+    EndIf
+    ; PETPLAY-AI (0.19.0): лимит одновременных правил - настройка ядра
+    ; (MPN_MaxRules, вкладка Core панели). Считаются все правила пула на
+    ; питомце, из любого источника. Мгновенные правила (тег instant) слота
+    ; не занимают и под лимит не попадают
+    If kind == "rule" && !HasTag(tags, "instant") && RulesOn() >= MaxRules()
+        Return "limit"
+    EndIf
     ; PETPLAY-AI (0.16.0): идёт сцена - не начинается ничего (решение
     ; пользователя): ни сделка, ни поручение, ни вторая сцена
     If SceneOn()
@@ -231,6 +257,10 @@ String Function ReasonText(String code) Global
         Return "something else is already going on"
     ElseIf code == "repeat"
         Return "made not long ago"
+    ElseIf code == "active"
+        Return "already on your pet"
+    ElseIf code == "limit"
+        Return LimitText()
     EndIf
     Return "not available"
 EndFunction
@@ -246,6 +276,10 @@ String Function ReasonOf(String kind, String name, String code) Global
         Return "on cooldown - back in " + CdWhen(kind, name)
     ElseIf code == "busy" && SceneOn()
         Return "the '" + SceneName() + "' scene is still going on"
+    ; PETPLAY-AI (0.19.0): правило на питомце - его статус из списка пула
+    ; ("Active - 5 h left" и т. п.), текст составляет источник
+    ElseIf code == "active" && OnPetToPlayer(name) != ""
+        Return OnPetToPlayer(name)
     EndIf
     Return ReasonText(code)
 EndFunction
@@ -257,9 +291,10 @@ EndFunction
 ; Для dungeon/sense - прежние отказы гейта локации дословно; для cooldown
 ; - "было недавно, вернётся через N" (срок); для busy - "идёт такая-то сцена,
 ; дай ей кончиться" (0.16.0). Тексты cooldown и busy согласованы с
-; пользователем 2026-12-12: визит к двору (kind "c") получает текст СЦЕНЫ -
-; двор тоже сцена; в refusal для kind "c" имя передаёт MPN_Actions.VisitCourt
-; ("Meeting with the Jarl" - как владелец знает его по строке Lately).
+; пользователем 2026-12-12: визит к двору получает текст СЦЕНЫ - двор тоже
+; сцена. PETPLAY-AI (0.18.0): двор стоит в массиве сцен под видом "scene" и
+; именем "Meeting with the Jarl" (как владелец знает его по строке Lately),
+; поэтому отдельных веток двора больше нет - он получает тексты сцен целиком.
 String Function Refusal(String kind, String name, String code) Global
     If code == "failed"
         Return "The '" + name + "' scene found no footing in this place before - it is off the table here. Try another scene, or have your way with your pet."
@@ -268,43 +303,50 @@ String Function Refusal(String kind, String name, String code) Global
         If scene == ""
             scene = "scene"
         EndIf
-        If kind == "d"
+        If kind == "rule"
             Return "No rule while '" + scene + "' is still going on - it can wait until the scene is over."
-        ElseIf kind == "r"
+        ElseIf kind == "errand"
             Return "No errand while '" + scene + "' is still going on - your pet is not yours to send off until it is over."
         EndIf
-        ; сцена плагина, своя сцена ядра и визит к двору - один текст (двор
-        ; тоже сцена - решение пользователя 2026-12-12)
+        ; сцена плагина, сцена ядра и визит к двору - один текст (двор тоже
+        ; сцена - решение пользователя 2026-12-12)
         Return "No second scene while '" + scene + "' is still going on - let it finish first."
     ElseIf code == "cooldown"
         String when = CdWhen(kind, name)
         If CdByGlobal(kind, name)
             Return "Nothing new begins between you two just yet - your pet has had their fill of late. The next rule, errand or scene can start in " + when + "; your words are always yours."
-        ElseIf kind == "d"
+        ElseIf kind == "rule"
             Return "The rule '" + name + "' was set not long ago - it comes round again in " + when + ". Reach for something else this time."
-        ElseIf kind == "r"
+        ElseIf kind == "errand"
             Return "The '" + name + "' errand was given not long ago - it comes round again in " + when + ". Reach for something else this time."
         EndIf
         ; сцены и визит к двору - один текст (решение пользователя 2026-12-12)
         Return "The '" + name + "' scene was held not long ago - it comes round again in " + when + ". Reach for something else this time."
     ElseIf code == "off"
-        If kind == "d"
+        If kind == "rule"
             Return "The rule '" + name + "' is closed to you - it is not yours to set. Reach for something else this time."
-        ElseIf kind == "r"
+        ElseIf kind == "errand"
             Return "The '" + name + "' errand is closed to you - it is not yours to give. Reach for something else this time."
-        ElseIf kind == "c"
-            Return "This visit to the court is closed to you - it is not yours to make. Reach for something else this time."
         EndIf
         Return "The '" + name + "' scene is closed to you - it is not yours to call. Reach for something else this time."
     ElseIf code == "dungeon" || code == "sense"
-        If kind == "r"
+        If kind == "errand"
             Return "Errands need people around - a town or a home. Out here you still have your rules - and your words."
-        ElseIf kind == "d"
+        ElseIf kind == "rule"
             Return "The rule '" + name + "' cannot start: " + ReasonText(code) + "."
-        ElseIf kind == "c"
-            Return "There is no court to visit here - this is decided inside the walls of a hold capital."
         EndIf
         Return "That needs a town or a home. Out here you still have your rules - and your words."
+    ; PETPLAY-AI (0.19.0): правило уже на питомце - статус словами источника
+    ; ("active, 5 h left" / "kept, awaiting your word" ...). Оба блока
+    ; временные: правило снимается словом владельца
+    ElseIf code == "active"
+        String standing = OnPetToOwner(name)
+        If standing == ""
+            standing = "it is still on"
+        EndIf
+        Return "The rule '" + name + "' is already on your pet - " + standing + "."
+    ElseIf code == "limit"
+        Return "No new rule now - your pet already carries all you allow at once (" + RulesOn() + " of " + MaxRules() + ")."
     EndIf
     Return "The '" + name + "' is not available right now - pick from your current lists."
 EndFunction
@@ -374,8 +416,14 @@ EndFunction
 
 ; Добавить ивенты источника в статус. Прошедшие правила ядра и не блокнутые
 ; источником получают state "avail" (из них мост выбирает скоуп), sampled =
-; False - категория вне выборки (визит к двору): доступное сразу "scope".
-Function AddKind(String kind, String[] rows, Bool sampled = True, String key = "") Global
+; False - источник вне выборки (визит к двору): доступное сразу "scope".
+; PETPLAY-AI (0.18.0): source - источник ивентов ("core" / "mp"), уходит 8-м
+; полем строки. oldKind - буква вида до 0.18.0 (d/e/o/r/c): задана - настройки
+; игрока этого ивента переносятся со старых ключей (MigrateKeys) ДО правил
+; ядра; "" - перенос уже сделан. oldName - имя строки до 0.18.0, если менялось.
+; Имя в пределах вида общее для всех источников: строка с уже занятым
+; "kind|name" не добавляется, в лог - строка.
+Function AddKind(String kind, String[] rows, Bool sampled = True, String key = "", String source = "", String oldKind = "", String oldName = "") Global
     If key == ""
         key = LiveKey()
     EndIf
@@ -383,23 +431,30 @@ Function AddKind(String kind, String[] rows, Bool sampled = True, String key = "
     While i < rows.Length
         String name = RowName(rows[i])
         If name != ""
-            String code = CoreBlock(kind, name, RowTags(rows[i]))
-            If code == ""
-                code = RowCode(rows[i])
+            If oldKind != ""
+                MigrateKeys(oldKind, oldName, kind, name)
             EndIf
-            String st = "avail"
-            If code != ""
-                st = "blocked"
-            ElseIf !sampled
-                st = "scope"
+            If StatusHas(kind, name, key)
+                Debug.Trace("[Petplay AI] duplicate event " + kind + "|" + name + " - the first one stays, '" + source + "' is not added")
+            Else
+                String code = CoreBlock(kind, name, RowTags(rows[i]))
+                If code == ""
+                    code = RowCode(rows[i])
+                EndIf
+                String st = "avail"
+                If code != ""
+                    st = "blocked"
+                ElseIf !sampled
+                    st = "scope"
+                EndIf
+                ; PETPLAY-AI (0.15.0): desc и tags - панели Magelight; у строки
+                ; старого формата (без 5-го поля) описания нет - берём text
+                String desc = RowDesc(rows[i])
+                If desc == ""
+                    desc = RowText(rows[i])
+                EndIf
+                StorageUtil.StringListAdd(None, key, kind + "|" + name + "|" + st + "|" + code + "|" + RowText(rows[i]) + "|" + desc + "|" + RowTags(rows[i]) + "|" + source, False)
             EndIf
-            ; PETPLAY-AI (0.15.0): desc и tags - панели Magelight; у строки
-            ; старого формата (без 5-го поля) описания нет - берём text
-            String desc = RowDesc(rows[i])
-            If desc == ""
-                desc = RowText(rows[i])
-            EndIf
-            StorageUtil.StringListAdd(None, key, kind + "|" + name + "|" + st + "|" + code + "|" + RowText(rows[i]) + "|" + desc + "|" + RowTags(rows[i]), False)
         EndIf
         i += 1
     EndWhile
@@ -434,22 +489,18 @@ String Function StTags(String row) Global
     Return Field(row, 6)
 EndFunction
 
-; kinds - набор kind одной строкой ("d", "eo", "r"); "" = любые. Каждый СИМВОЛ
-; - отдельный kind; сравниваем целым символом через "==". Без Substring с
-; длиной 0 и без предположений о регистре - см. шапку.
+; Источник ивента (0.18.0): "core" / "mp"; у строки старого формата - "".
+String Function StSource(String row) Global
+    Return Field(row, 7)
+EndFunction
+
+; kinds - набор видов через запятую ("scene", "scene,rule"); "" = любые.
+; Сравниваем целое слово между запятыми - вид с 0.18.0 слово, не буква.
 Bool Function KindMatch(String kinds, String kind) Global
     If kinds == ""
         Return True
     EndIf
-    Int i = 0
-    Int n = StringUtil.GetLength(kinds)
-    While i < n
-        If Slice(kinds, i, i + 1) == kind
-            Return True
-        EndIf
-        i += 1
-    EndWhile
-    Return False
+    Return HasTag(kinds, kind)
 EndFunction
 
 ; Ключи доступных ивентов, ещё не прошедших выборку, - пул выборки моста.
@@ -486,7 +537,9 @@ Function MarkScope(String[] sample, String key = "") Global
             If sample.Find(StKind(r) + "|" + StName(r)) >= 0
                 st = "scope"
             EndIf
-            StorageUtil.StringListSet(None, key, i, StKind(r) + "|" + StName(r) + "|" + st + "||" + StText(r) + "|" + StDesc(r) + "|" + StTags(r))
+            ; PETPLAY-AI (0.18.0): строка переписывается целиком - 8-е поле
+            ; (источник) обязано уцелеть, иначе маршрутизатор потеряет событие
+            StorageUtil.StringListSet(None, key, i, StKind(r) + "|" + StName(r) + "|" + st + "||" + StText(r) + "|" + StDesc(r) + "|" + StTags(r) + "|" + StSource(r))
         EndIf
         i += 1
     EndWhile
@@ -509,14 +562,19 @@ Int Function Count(String kinds, String st, String key = "") Global
     Return total
 EndFunction
 
-; Доступен хотя бы один ивент категорий (в скоупе или скрыт).
+; Доступен хотя бы один ивент категорий - любой неблокнутый: "avail" (выборка
+; ещё не прошла), "scope" или "hidden". PETPLAY-AI (0.18.1): "avail" тоже
+; считается. Флаги видов (MPN_Bridge.PublishKindFlags) читают эту функцию ДО
+; выборки, когда прошедшие каталог строки ещё "avail"; пока считались только
+; scope и hidden, флаг сцен и поручений оставался нулём, и SkyrimNet не
+; предлагал владельцу действия вида, хотя сцены были доступны.
 Bool Function AnyAvail(String kinds, String key = "") Global
-    Return Count(kinds, "scope", key) + Count(kinds, "hidden", key) > 0
+    Return Count(kinds, "avail", key) + Count(kinds, "scope", key) + Count(kinds, "hidden", key) > 0
 EndFunction
 
 ; Блокнут ли ивент по строкам статуса (фильтр строки "Lately" в 0350:
 ; принцип пользователя - блокнутое нигде не показывается). kinds - набор
-; kind одной строкой (напр. "eo"); True = среди строк этих категорий есть
+; kinds - набор видов через запятую (напр. "scene"); True = среди строк этих видов есть
 ; "name" в состоянии "blocked". Строки с этим именем нет вовсе - False:
 ; ивент вне текущего каталога, блок не подтверждён - показываем
 ; (исторический факт, не предложение).
@@ -558,6 +616,114 @@ Bool Function StatusHas(String kinds, String name, String key = "") Global
         i += 1
     EndWhile
     Return False
+EndFunction
+
+; Строка статуса по имени, как его назвал владелец (0.18.0, маршрутизатор
+; моста). Сначала точное совпадение ("==" в Papyrus регистра не различает);
+; затем - единственное имя вида, содержащее названное ("Kennel" -> "Time in
+; the Kennel"). Несколько таких или ни одного - "": имени нет в массиве.
+; Состояние любое: скрытое событие остаётся событием, а блокнутое отбивает
+; сам маршрутизатор - правилами ядра и текстом отказа.
+String Function FindRow(String kinds, String name, String key = "") Global
+    If name == ""
+        Return ""
+    EndIf
+    If key == ""
+        key = LiveKey()
+    EndIf
+    Int n = StorageUtil.StringListCount(None, key)
+    String r = ""
+    Int i = 0
+    While i < n
+        r = StorageUtil.StringListGet(None, key, i)
+        If KindMatch(kinds, StKind(r)) && StName(r) == name
+            Return r
+        EndIf
+        i += 1
+    EndWhile
+    ; вхождение ищем только у длинного имени: короткий обрывок ("a", "the")
+    ; слишком легко окажется единственным
+    If StringUtil.GetLength(name) < 3
+        Return ""
+    EndIf
+    String hit = ""
+    Bool many = False
+    i = 0
+    While i < n
+        r = StorageUtil.StringListGet(None, key, i)
+        If KindMatch(kinds, StKind(r)) && StringUtil.Find(StName(r), name) >= 0
+            If hit != ""
+                many = True
+            Else
+                hit = r
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    If many
+        Return ""
+    EndIf
+    Return hit
+EndFunction
+
+; ===========================================================================
+; Перенос ключей настроек (0.18.0)
+; ===========================================================================
+; До 0.18.0 видом события была буква ИСТОЧНИКА (d - сделка MP, e - сцена MP,
+; o - сцена ядра, r - поручение, c - визит к двору), и она стояла в ключах
+; настроек игрока: "MPN_Off|<вид>|<имя>", "MPN_CD|<вид>|<имя>",
+; "MPN_CDAt|<вид>|<имя>". Вид стал словом (rule / scene / errand) - старые
+; ключи перекладываются под новые имена, иначе выключенные игроком события
+; и их кулдауны на старом сейве потерялись бы.
+;
+; Перенос идёт в сборке статусов, по строкам каталога, ДО правил ядра этой
+; строки (AddKind), и только пока у источника не стоит флаг
+; "MPN_KeysMigrated|<source>". Флаг источника MP ставится лишь когда MP
+; установлен - появился позже в том же сейве, его настройки тоже переедут.
+; Идемпотентно: переносится только то, чего под новым ключом нет; старый
+; ключ снимается.
+
+; Старый вид для переноса: "" - переносить нечего (уже сделан).
+String Function LegacyKind(String source, String oldKind) Global
+    If oldKind == "" || StorageUtil.GetIntValue(None, "MPN_KeysMigrated|" + source, 0) == 1
+        Return ""
+    EndIf
+    Return oldKind
+EndFunction
+
+; Перенос для источника сделан (зовёт мост, когда каталог источника обработан).
+Function KeysMigrated(String source) Global
+    StorageUtil.SetIntValue(None, "MPN_KeysMigrated|" + source, 1)
+EndFunction
+
+; Перенос настроек одного события. oldName - имя до 0.18.0, "" = имя прежнее.
+Function MigrateKeys(String oldKind, String oldName, String kind, String name) Global
+    If oldName == ""
+        oldName = name
+    EndIf
+    String old = "|" + oldKind + "|" + oldName
+    String now = "|" + kind + "|" + name
+    Int moved = 0
+    If StorageUtil.GetIntValue(None, "MPN_Off" + old, 0) == 1 && !IsOff(kind, name)
+        StorageUtil.SetIntValue(None, "MPN_Off" + now, 1)
+        moved += 1
+    EndIf
+    StorageUtil.UnSetIntValue(None, "MPN_Off" + old)
+    Int days = StorageUtil.GetIntValue(None, "MPN_CD" + old, 0)
+    If days > 0 && CdDays(kind, name) <= 0
+        StorageUtil.SetIntValue(None, CdKey(kind, name), days)
+        moved += 1
+    EndIf
+    StorageUtil.UnSetIntValue(None, "MPN_CD" + old)
+    Float at = StorageUtil.GetFloatValue(None, "MPN_CDAt" + old, -1.0)
+    If at >= 0.0 && StorageUtil.GetFloatValue(None, "MPN_CDAt" + now, -1.0) < 0.0
+        StorageUtil.SetFloatValue(None, "MPN_CDAt" + now, at)
+        moved += 1
+    EndIf
+    StorageUtil.UnSetFloatValue(None, "MPN_CDAt" + old)
+    If moved > 0
+        Debug.Trace("[Petplay AI] settings moved to the new keys: " + old + " -> " + now + " (" + moved + ")")
+    EndIf
 EndFunction
 
 ; Диагностика (0.15.2): сколько ивентов блокнуто и по каким кодам - одна
@@ -978,4 +1144,88 @@ Function SceneEnded(Bool happened) Global
     If key != ""
         Debug.Trace("[Petplay AI] scene off: " + key + " (counted " + happened + ")")
     EndIf
+EndFunction
+
+; ===========================================================================
+; Правила на питомце и лимит правил (0.19.0)
+; ===========================================================================
+; Список "MPN_RulesNow" - правила, стоящие на питомце прямо сейчас, из всех
+; источников пула: строка "имя|статус игроку|статус владельцу" по каждому.
+; Источник публикует список в начале сборки статусов (мост: RulesNowBegin,
+; затем RulesNowAdd на каждое своё правило; пока источник один - MP). Ядро
+; читает список в CoreBlock: правило из списка блокнуто кодом "active" (на
+; карточке - его статус игроку), число строк - счётчик лимита. Панели список
+; уходит как есть (MPN_UI.OnPetRecord).
+; Тексты статусов - дело источника: какой-то статус уйдёт или появится
+; новый - ядро и страница панели не меняются.
+; Имена статусов в списке могут не совпадать с теми, что видит нейросеть в
+; строке "Rules on the pet" (MPN_Deals): там - голосом владельца, здесь
+; игроку и владельцу своими словами.
+
+; Начать список заново - зовёт мост в начале каждой сборки
+Function RulesNowBegin() Global
+    StorageUtil.StringListClear(None, "MPN_RulesNow")
+EndFunction
+
+; Добавить правило, стоящее на питомце. toPlayer - статус игроку (панель),
+; toOwner - тому же статусу словами владельца (отказ действию)
+Function RulesNowAdd(String name, String toPlayer, String toOwner) Global
+    If name == ""
+        Return
+    EndIf
+    StorageUtil.StringListAdd(None, "MPN_RulesNow", name + "|" + toPlayer + "|" + toOwner)
+EndFunction
+
+; Сколько правил стоит на питомце - счётчик лимита
+Int Function RulesOn() Global
+    Return StorageUtil.StringListCount(None, "MPN_RulesNow")
+EndFunction
+
+; Строка списка для правила ("" = его на питомце нет)
+String Function OnPetRow(String name) Global
+    Int n = RulesOn()
+    Int i = 0
+    While i < n
+        String r = StorageUtil.StringListGet(None, "MPN_RulesNow", i)
+        If Field(r, 0) == name
+            Return r
+        EndIf
+        i += 1
+    EndWhile
+    Return ""
+EndFunction
+
+String Function OnPetToPlayer(String name) Global
+    Return Field(OnPetRow(name), 1)
+EndFunction
+
+String Function OnPetToOwner(String name) Global
+    Return Field(OnPetRow(name), 2)
+EndFunction
+
+; Лимит одновременных правил - настройка ядра: 0-10, ключ "MPN_MaxRules",
+; вкладка Core панели (MPN_UI.ApplySetting). До 0.19.0 лимит был слайдером
+; Mothra's Petplay ("Deals at the same time"): мост переносит его значение
+; сюда при первом включении AI-режима и держит лимит MP равным нашему, пока
+; режим включён (MPN_Bridge.SaveChances / PublishSnapshot).
+Int Function MaxRules() Global
+    Return StorageUtil.GetIntValue(None, "MPN_MaxRules", 10)
+EndFunction
+
+Function SetMaxRules(Int n) Global
+    If n < 0
+        n = 0
+    ElseIf n > 10
+        n = 10
+    EndIf
+    StorageUtil.SetIntValue(None, "MPN_MaxRules", n)
+EndFunction
+
+; Лимит словами - для карточек правил, пока он держит
+String Function LimitText() Global
+    Int mx = MaxRules()
+    If mx == 0
+        Return "no rules are allowed (the limit is 0)"
+    EndIf
+    Return "the limit of rules is reached (" + RulesOn() + " of " + mx + ")"
 EndFunction

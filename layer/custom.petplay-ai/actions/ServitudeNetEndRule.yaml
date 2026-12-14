@@ -1,13 +1,13 @@
-name: PetplayEndRule
+name: ServitudeNetEndRule
 description: >-
   End one of {{ player.name }}'s running rules by your own decision: the
   devices come off, nothing is held against the pet. Not the verdict for a
-  violated rule (PetplayBreakRule), not the acknowledgement of a kept one
-  (PetplayCompleteRule).
+  violated rule (ServitudeNetBreakRule), not the acknowledgement of a kept one
+  (ServitudeNetCompleteRule).
 
 questEditorId: MPN_Quest
 scriptName: MPN_Actions
-executionFunctionName: EndDeal
+executionFunctionName: EndRule
 
 parameterMapping:
   - type: speaker

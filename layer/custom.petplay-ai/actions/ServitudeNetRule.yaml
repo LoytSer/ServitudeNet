@@ -1,12 +1,12 @@
-name: PetplayPutRule
+name: ServitudeNetRule
 description: >-
   Set a standing rule for {{ player.name }}: the exact name from your rule list.
   The action is silent - it locks the device or starts the task; the words of
   your reply say what it is.
 
 questEditorId: MPN_Quest
-scriptName: MPN_Actions
-executionFunctionName: OfferDeal
+scriptName: MPN_Bridge
+executionFunctionName: StartRule
 
 parameterMapping:
   - type: speaker

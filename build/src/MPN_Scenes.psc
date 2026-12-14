@@ -9,18 +9,20 @@ Skyrim.esm, StorageUtil-ключи (ABI ядра: MPN_Barred, MPN_Hist; о со�
 плагинов - только по ключам, напр. "MPN_EventRunning" от моста), SkyrimNetApi
 и свою контентную зависимость - Devious Devices: Contraptions (без DDC сцена
 честно не предлагается). Направление вызовов одно: плагины и мост спрашивают
-ядро (NightRunning/StartPending/IsCoreScene/SceneCatalog/OnLoadRearm), ядро
+ядро (NightRunning/StartPending/SceneCatalog/Launch/OnLoadRearm), ядро
 никого не спрашивает. С 0.14.0 сцена - источник каталога ядра (MPN_Blocks):
 строка "name|tags|code|text" - теги и код блока сообщает здесь, а правила
 данжа и смысла, статусы и скоуп решает ядро. С 0.16.0 ночь - СЦЕНА для ядра:
 SceneBegan в начале ночи (до утра не начинается ничего), SceneEnded(True)
 утром - кулдауны сцены отсчитываются с её конца. С 0.17.0 "A night on
 display" обозначена как SCENE всюду, где её видят владелец и игрок (решение
-пользователя: все ивенты мода делятся на scenes, rules и errands): действие
-OwnerStartScene зовёт её "your own scene", в промпте она стоит в списке
-"Scenes you can start right now", в панели - в группе Scenes вкладки Own
-Events. Своего kind "o" и отдельного действия она не теряет: сцена
-принадлежит ядру, а не плагину MP.}
+пользователя: все ивенты мода делятся на scenes, rules и errands): в промпте
+она стоит в списке "Scenes you can start right now", в панели - в группе
+Scenes вкладки Own Events. PETPLAY-AI (0.18.0): отдельного действия больше
+нет - все сцены всех источников лежат в одном массиве вида "scene" и
+стартуют действием ServitudeNetScene через маршрутизатор моста
+(MPN_Bridge.StartScene); что сцена принадлежит ядру, говорит поле источника
+"core" её строки, а маршрутизатор зовёт отсюда Launch.}
 
 ; --- состояние ночной сцены ---
 ObjectReference mpnNightFurn = None     ; поставленный contraption (None = ночи нет)
@@ -44,13 +46,6 @@ String Function SceneNightDesc()
     Return "Have your own contraption set up in the inn's common room and leave your pet locked on it, on show to everyone, until morning"
 EndFunction
 
-; Это имя из нашего каталога? Регистронезависимого поиска в доступном
-; Papyrus нет (StringUtil.ToLower не существует) - сравниваем без первой
-; буквы: "ight on display" ловит и "Night…", и "night…".
-Bool Function IsCoreScene(String asSceneName)
-    Return StringUtil.Find(asSceneName, "ight on display") >= 0
-EndFunction
-
 ; Идёт ли наша ночная сцена прямо сейчас (гейт для чужих стартов).
 Bool Function NightRunning()
     Return mpnNightFurn != None
@@ -63,9 +58,10 @@ EndFunction
 
 ; Единая правда о блоке собственной сцены (0.14.0): "" = может начаться
 ; прямо сейчас, иначе "code|предложение отказа". Эту же функцию зовут каталог
-; (SceneCatalog) и действие (StartCoreScene) - дублей "пул + гейт" нет.
+; (SceneCatalog) и старт (Launch) - дублей "пул + гейт" нет.
 ; Тексты - дословно прежние отказы действия. Правила ядра (off/failed/
-; dungeon/sense) добавляет MPN_Blocks.CoreBlock.
+; dungeon/sense) перед стартом проверяет маршрутизатор моста
+; (MPN_Bridge.StartScene) - той же CoreBlock, что строит статус в каталоге.
 String Function SceneBlockReason()
 	If NightRunning()
 		Return "busy|Your pet is already on display for the night - let morning come first"
@@ -104,39 +100,26 @@ String[] Function SceneCatalog()
 EndFunction
 
 ; ===========================================================================
-; Действие ядра OwnerStartScene: цель YAML, отложенный старт, тело сцены
+; Старт собственной сцены: цель маршрутизатора моста, отложенный старт, тело
 ; ===========================================================================
 
-; True, когда действие может выполниться: AI-режим включён, говорит владелец.
-Bool Function GuardOk(Actor akSpeaker)
-    Return MPN_State.IsOn() && MPN_Compat.IsSkyrimNetCompatible() && MPN_State.IsOwner(akSpeaker)
-EndFunction
-
-; Цель YAML-действия OwnerStartScene: владелец запускает свой ивент по имени.
-Function StartCoreScene(Actor akSpeaker, String asSceneName)
-    If !GuardOk(akSpeaker)
+; Старт собственной сцены. PETPLAY-AI (0.18.0): зовёт маршрутизатор моста
+; (MPN_Bridge.StartScene) - цель YAML-действия ServitudeNetScene - после
+; своих проверок: имя найдено в массиве сцен, источник "core", правила ядра
+; (off/failed/busy/cooldown/dungeon/sense) прошли. Имя "Start" не занято
+; намеренно: у Quest есть родной Start().
+Function Launch(Actor akSpeaker, String asSceneName)
+    If !MPN_State.GuardOk(akSpeaker)
         Return
     EndIf
     Actor pet = Game.GetPlayer()
-	If !IsCoreScene(asSceneName)
-		MPN_Events.SendFeedback("'" + asSceneName + "' is not one of your own scenes - pick a scene from your current list.", akSpeaker, pet)
-		Return
-	EndIf
-	; PETPLAY-AI (0.14.0): блок ЯДРА (off/failed/dungeon/sense) - та же
-	; функция, что строит статус в каталоге; отказ честный
-	String core = MPN_Blocks.CoreBlock("o", SceneNightName(), SceneTags())
-	If core != ""
-		MPN_Blocks.Trace("o", SceneNightName(), core)
-		MPN_Events.SendFeedback(MPN_Blocks.Refusal("o", SceneNightName(), core), akSpeaker, pet)
-		Return
-	EndIf
-	; PETPLAY-AI (0.14.0): правда сцены - та же функция, что строит каталог
-	String block = SceneBlockReason()
-	If block != ""
-		MPN_Events.SendFeedback(MPN_Blocks.BlockText(block) + ".", akSpeaker, pet)
-		Return
-	EndIf
-	mpnPendingScene = SceneNightName()
+    ; PETPLAY-AI (0.14.0): правда сцены - та же функция, что строит каталог
+    String block = SceneBlockReason()
+    If block != ""
+        MPN_Events.SendFeedback(MPN_Blocks.BlockText(block) + ".", akSpeaker, pet)
+        Return
+    EndIf
+    mpnPendingScene = SceneNightName()
     mpnPendingOwner = akSpeaker
     mpnWaitTries = 0
     mpnSettle = False
@@ -257,7 +240,7 @@ Function ExecuteNight(Actor owner)
     mpnNightOwner = owner
     ; PETPLAY-AI (0.16.0): сцена идёт - ядро блокирует прочие ивенты до утра
     ; (busy), кулдауны начнутся с конца сцены (MorningCleanup)
-    MPN_Blocks.SceneBegan("o", SceneNightName())
+    MPN_Blocks.SceneBegan("scene", SceneNightName())
     StorageUtil.SetFloatValue(None, "MPN_SceneWakeHour", wakeHour)
     String petName = pet.GetDisplayName()
     ; факт - всем в зале (посетители видят питомца и реагируют живым диалогом);
@@ -301,7 +284,7 @@ Function MorningCleanup()
     ; собственный) отсчитываются с этого утра (решение пользователя: у сцен
     ; кулдаун начинается после завершения). Ключ называем снова: за ночь флаг
     ; могла перезаписать чужая сцена менеджера событий (без ключа)
-    MPN_Blocks.SceneBegan("o", SceneNightName())
+    MPN_Blocks.SceneBegan("scene", SceneNightName())
     MPN_Blocks.SceneEnded(True)
     Actor pet = Game.GetPlayer()
     zadclibs zc = Zadc()
