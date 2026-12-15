@@ -17,7 +17,7 @@ param([switch]$CompileOnly)
 $ErrorActionPreference = "Stop"
 
 # --- version (zip name and manifest must stay in step) ---
-$Version = "0.20.0"
+$Version = "0.20.3"
 
 # --- paths (edit if you rename folders) ---
 # This script lives in <Workspace>\MothrasPetplayAI\build\ -> workspace is two levels up.

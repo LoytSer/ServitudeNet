@@ -365,7 +365,7 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
     ElseIf cmd == "set"
         String key = SkyrimNetApi.GetJsonString(asPayload, "key", "")
         ApplySetting(key, SkyrimNetApi.GetJsonFloat(asPayload, "value", 0.0))
-        changes = key != "MPN_Initiative" && key != "MPN_NoDungeonInitiative" && key != "MPN_StoryBoxes"
+        changes = key != "MPN_Initiative" && key != "MPN_StoryBoxes"
         typed = key == "MPN_OfferCount" || key == "MPN_NoRepeat" || key == "MPN_CDGlobal" || key == "MPN_Initiative"
     ElseIf cmd == "ai"
         If br
@@ -491,7 +491,7 @@ Function ApplySetting(String key, Float value)
     ElseIf key == "MPN_MaxRules"
         ; PETPLAY-AI (0.19.0): лимит одновременных правил на питомце (вкладка Core)
         MPN_Blocks.SetMaxRules(ClampInt(value as Int, 0, 10))
-    ElseIf key == "MPN_NoDungeonInitiative" || key == "MPN_StoryBoxes" || key == "MPN_Rule|dungeon" || key == "MPN_Rule|sense"
+    ElseIf key == "MPN_StoryBoxes" || key == "MPN_Rule|dungeon" || key == "MPN_Rule|sense" || key == "MPN_OnePerGroup"
         StorageUtil.SetIntValue(None, key, MPN_Blocks.Flag(value != 0.0))
     EndIf
 EndFunction
@@ -610,10 +610,13 @@ EndFunction
 
 ; Общее, 15 полей: AI-режим, владелец, MP установлен, где мы, бюджет
 ; выборки, окно повторов, правило данжа, правило смысла, инициатива (ч),
-; тихо в данжах, сторибоксы, число записей о фейлах, номер сборки статусов
-; (ген: изменился - данные уже учитывают изменения, сделанные из панели),
-; глобальный кулдаун в игровых часах (0 = нет; 0.16.0), лимит одновременных
-; правил на питомце (0-10; 0.19.0).
+; сторибоксы, число записей о фейлах, номер сборки статусов (ген: изменился -
+; данные уже учитывают изменения, сделанные из панели), глобальный кулдаун в
+; игровых часах (0 = нет; 0.16.0), лимит одновременных правил на питомце
+; (0-10; 0.19.0). PETPLAY-AI (0.20.1): поля "тихо в данжах" нет;
+; настройка "MPN_NoDungeonInitiative" больше не читается. PETPLAY-AI (0.20.2):
+; 15-е поле - "хоть один ивент каждой группы" (MPN_OnePerGroup, тумблер
+; Core; заменил гарантию «хотя бы одна сцена»).
 String Function CoreRecord(String sep)
     String loc = "a town, a home or an ordinary interior"
     Int lc = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
@@ -625,9 +628,9 @@ String Function CoreRecord(String sep)
     Return MPN_Blocks.Flag(MPN_State.IsOn()) + sep + OwnerName() + sep + MPN_Blocks.Flag(MPN_State.PetplayInstalled()) + sep + loc + sep \
         + StorageUtil.GetIntValue(None, "MPN_OfferCount", 12) + sep + StorageUtil.GetIntValue(None, "MPN_NoRepeat", 0) + sep \
         + StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) + sep + StorageUtil.GetIntValue(None, "MPN_Rule|sense", 1) + sep \
-        + (StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0) as Int) + sep + StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) + sep \
+        + (StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0) as Int) + sep \
         + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog") + sep + MPN_Blocks.Generation() + sep \
-        + MPN_Blocks.CdGlobal() + sep + MPN_Blocks.MaxRules()
+        + MPN_Blocks.CdGlobal() + sep + MPN_Blocks.MaxRules() + sep + StorageUtil.GetIntValue(None, "MPN_OnePerGroup", 1)
 EndFunction
 
 ; PETPLAY-AI (0.19.0): правила на питомце - список пула (MPN_Blocks.RulesOn):

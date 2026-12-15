@@ -98,7 +98,7 @@ Function RenderLimitsPage()
     SetCursorPosition(0)
     AddHeaderOption("Owner Limits")
     Int nr = StorageUtil.GetIntValue(None, "MPN_NoRepeat", 0)
-    oidNoRepeat = AddSliderOption("Bar repeats of the last", nr, NoRepeatFmt(nr))
+    oidNoRepeat = AddSliderOption("Don't repeat past", nr, NoRepeatFmt(nr))
     AddTextOption("", "Hidden from the owner's lists and refused until newer orders push them out of the window.", OPTION_FLAG_DISABLED)
     Int oc = StorageUtil.GetIntValue(None, "MPN_OfferCount", 12)
     oidOfferCount = AddSliderOption("The owner sees at most", oc, OfferCountFmt(oc))
@@ -163,7 +163,7 @@ Function RenderOfferPage()
     String loc = "none (full choice)"
     Int lc = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
     If lc == 1
-        loc = "dungeon: no scenes, no errands, no heavy bondage"
+        loc = "dungeon: no events"
     ElseIf lc == 2
         loc = "the wild: no scenes, no errands"
     EndIf
@@ -291,7 +291,7 @@ String Function NoRepeatFmt(Int n)
     If n <= 0
         Return "off"
     EndIf
-    Return (n as String) + " orders"
+    Return (n as String) + " events"
 EndFunction
 
 String Function OfferCountFmt(Int n)
@@ -356,7 +356,7 @@ Function RenderPage()
         AddTextOption("Laws now:", lawsNow)
     EndIf
     oidInitiative = AddSliderOption("Owner initiative: an urge every", StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0), InitiativeFmt(StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0)))
-    oidNoDungeon = AddToggleOption("Quiet in dungeons", StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) == 1)
+    oidNoDungeon = AddToggleOption("Block all events in dungeons", StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1)
     oidStoryBoxes = AddToggleOption("Show the mod's story boxes", StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) == 1)
     String urge = "see the bridge status"
     If Bridge
@@ -439,11 +439,12 @@ Event OnOptionSelect(Int a_option)
         Debug.Notification("[Petplay AI] Pending offense cleared - the owner is free to take initiative again.")
         ForcePageReset()
     ElseIf a_option == oidNoDungeon
-        Bool quiet = StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) == 1
+        ; PETPLAY-AI (0.20.1): тот же ключ, что и переключатель панели, - в данже блокнуто всё
+        Bool quiet = StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1
         If quiet
-            StorageUtil.SetIntValue(None, "MPN_NoDungeonInitiative", 0)
+            StorageUtil.SetIntValue(None, "MPN_Rule|dungeon", 0)
         Else
-            StorageUtil.SetIntValue(None, "MPN_NoDungeonInitiative", 1)
+            StorageUtil.SetIntValue(None, "MPN_Rule|dungeon", 1)
         EndIf
         SetToggleOptionValue(oidNoDungeon, !quiet)
     ElseIf a_option == oidStoryBoxes
@@ -533,7 +534,7 @@ Event OnOptionHighlight(Int a_option)
     ElseIf a_option == oidInitiative
         SetInfoText("How often the owner gets an urge to decide something new on his own (rules, scenes, or just words) while nothing else is going on. 0 = he only ever reacts.")
     ElseIf a_option == oidNoDungeon
-        SetInfoText("No owner urges in dungeons and other hostile interiors; after leaving one, the owner stays quiet for about two minutes before urges can come again.")
+        SetInfoText("While you are in a dungeon or another hostile interior, no new rule, errand or scene can start. What is already going on runs on.")
     ElseIf a_option == oidStoryBoxes
         SetInfoText("The mod tells some moments (walkies start and end, giving an errand, potty breaks, the wedding...) in pop-up story boxes with the owner's scripted lines. In AI mode they are off by default: the text goes to the AI as a quiet event and your character thinks about it instead. Turn this on to see the original boxes again - then nothing is sent to the AI about them.")
     ElseIf a_option == oidNoRepeat

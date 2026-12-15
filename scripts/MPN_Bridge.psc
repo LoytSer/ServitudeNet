@@ -18,8 +18,6 @@ Bool aiActive = False        ; зеркало флага MPN_AI (для быст
 Actor markedOwner = None     ; актер, помеченный как владелец (ключ MPN_IsOwner)
 String wordDuePhase = ""     ; отложенный нарратив по сделке (мир не был готов - см. OnMPNDealPhase)
 String wordDueDeal = ""
-Bool dungeonSeen = False     ; были в данже (для паузы после выхода - см. CheckOwnerInitiative)
-Float dungeonLeftRT = 0.0    ; реальное время выхода из данжа
 Bool nudgePending = False    ; позыв, вооружённый из MCM (ждёт закрытия меню)
 Float nudgeArmedRT = 0.0     ; реальное время вооружения позыва (защита от зависания)
 Bool triggerPending = False  ; вызов ивента, вооружённый из панели "Trigger now" (0.16.2; ждёт закрытия панели)
@@ -861,8 +859,8 @@ Function PublishSnapshot()
 
     ; класс локации для фильтров меню (0 - город/дом/обычный интерьер,
     ; 1 - данж, 2 - wilderness). Публикуем ДО каталога - его читает ядро
-    ; (правила данжа и смысла в MPN_Blocks). В данжах и wilderness нет сцен и
-    ; поручений; тяжёлые сделки скрыты тоже.
+    ; (правила данжа и смысла в MPN_Blocks). В данжах блокнуто всё (0.20.1;
+    ; правило данжа), в wilderness скрыты городские ивенты.
     Int locClass = 0
     If MPN_InDungeon()
         locClass = 1
@@ -977,6 +975,10 @@ Function PublishSnapshot()
     ; доступно, список не пуст и причина остаётся от MP
     If MPN_Blocks.Count("rule", "avail", sk) == 0 && MPN_Blocks.RulesOn() >= MPN_Blocks.MaxRules()
         StorageUtil.SetStringValue(None, "MPN_WhyNoDeal", "rule limit reached (" + MPN_Blocks.RulesOn() + "/" + MPN_Blocks.MaxRules() + ")")
+    ; PETPLAY-AI (0.20.1): правило данжа блокнуло всё - причина пустого списка
+    ; правил называет данж (иначе владелец видел бы просто пустой список)
+    ElseIf MPN_Blocks.Count("rule", "avail", sk) == 0 && StorageUtil.GetIntValue(None, "MPN_LocClass", 0) == 1 && StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1
+        StorageUtil.SetStringValue(None, "MPN_WhyNoDeal", "you are in a dungeon - nothing begins here until you leave")
     EndIf
     ; PETPLAY-AI (0.14.0): флаги видов для eligibilityRules действий слоя:
     ; вид блокнут целиком - действие владельцу не показывается вовсе. Любой
@@ -985,23 +987,11 @@ Function PublishSnapshot()
     PublishKindFlags(MPN_Blocks.Flag(MPN_Blocks.AnyAvail("scene", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("errand", sk)))
     ; прилипчивая выборка N из доступных (ключи "kind|name")
     String[] sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), offerN)
-    ; PETPLAY-AI (0.11.0): гарантия "хотя бы одна сцена" (решение
-    ; пользователя): среди сцен (плагина и ядра) есть только то, что МОЖЕТ
-    ; начаться здесь; если выборка не взяла ни одной - меняем одну позицию
-    ; на случайную сцену, чтобы у владельца всегда был вариант
-    String[] evKeys = MPN_Blocks.AvailKeys("scene", sk)
-    If evKeys.Length > 0 && sample.Length > 0
-        Bool hasEv = False
-        Int gi = 0
-        While gi < sample.Length && !hasEv
-            ; PETPLAY-AI (0.15.2): вид сравниваем целиком; с 0.18.0 все сцены -
-            ; один вид "scene"
-            hasEv = MPN_Blocks.KindMatch("scene", MPN_Blocks.Field(sample[gi], 0))
-            gi += 1
-        EndWhile
-        If !hasEv
-            sample[Utility.RandomInt(0, sample.Length - 1)] = evKeys[Utility.RandomInt(0, evKeys.Length - 1)]
-        EndIf
+    ; PETPLAY-AI (0.20.2): гарантия «хотя бы одна сцена» (0.11.0, всегда
+    ; включена и в панели не видна) заменена настройкой ядра MPN_OnePerGroup
+    ; (тумблер Core) - OnePerGroup: хоть один ивент каждой группы
+    If StorageUtil.GetIntValue(None, "MPN_OnePerGroup", 1) == 1
+        sample = OnePerGroup(sample, sk, offerN)
     EndIf
     WriteSampleList("MPN_SampleAll", sample)
     ; доступенные из выборки - "scope", остальные доступные - "hidden"
@@ -1337,6 +1327,85 @@ String[] Function SampleSticky(String[] pool, String[] prev, Int n)
     Return Utility.ResizeStringArray(pool, take)
 EndFunction
 
+; PETPLAY-AI (0.20.2): «хоть один ивент каждой группы» - настройка ядра
+; MPN_OnePerGroup (тумблер Core, по умолчанию 1). Группы - виды rule / scene /
+; errand. Каждая группа, в которой есть хоть один доступный ивент, получает
+; в выборке владельца один из них: если выборка его не взяла - случайная
+; позиция, чей вид представлен больше одного раза, заменяется на случайный
+; доступный ивент группы (выборка всегда полная: неполная содержит весь пул).
+; Лимит выборки меньше числа таких групп (MPN_OfferCount) - правило не
+; применяется ЦЕЛИКОМ (решение пользователя): выборка остаётся случайной.
+; Заменили гарантию «хотя бы одна сцена» (0.11.0) - она была всегда включена
+; и в панели не видна. Прилипчивость: вставленный ивет записывается в прошлую
+; выборку, поэтому SampleSticky его не перетасовывает.
+String[] Function OnePerGroup(String[] sample, String sk, Int offerN)
+    String[] kinds = Utility.CreateStringArray(3)
+    kinds[0] = "rule"
+    kinds[1] = "scene"
+    kinds[2] = "errand"
+    ; группы, в которых есть хоть один доступный ивент
+    Int able = 0
+    Int c = 0
+    While c < 3
+        If MPN_Blocks.AvailKeys(kinds[c], sk).Length > 0
+            able += 1
+        EndIf
+        c += 1
+    EndWhile
+    ; групп больше, чем мест в выборке, или выборка пуста - правило не действует
+    If able == 0 || able > offerN || sample.Length == 0
+        Return sample
+    EndIf
+    c = 0
+    While c < 3
+        String k = kinds[c]
+        String[] av = MPN_Blocks.AvailKeys(k, sk)
+        If av.Length > 0 && CountKind(sample, k) == 0
+            ; позиции, чей вид встречается больше одного раза - их можно уступить
+            Int spare = 0
+            Int i = 0
+            While i < sample.Length
+                If CountKind(sample, MPN_Blocks.Field(sample[i], 0)) > 1
+                    spare += 1
+                EndIf
+                i += 1
+            EndWhile
+            ; страховка от пустого списка (по рассуждению выше не бывает)
+            If spare == 0
+                Return sample
+            EndIf
+            Int want = Utility.RandomInt(0, spare - 1)
+            i = 0
+            While i < sample.Length
+                If CountKind(sample, MPN_Blocks.Field(sample[i], 0)) > 1
+                    If want == 0
+                        sample[i] = av[Utility.RandomInt(0, av.Length - 1)]
+                        i = sample.Length
+                    Else
+                        want -= 1
+                    EndIf
+                EndIf
+                i += 1
+            EndWhile
+        EndIf
+        c += 1
+    EndWhile
+    Return sample
+EndFunction
+
+; Сколько строк выборки принадлежит виду
+Int Function CountKind(String[] sample, String kind)
+    Int n = 0
+    Int i = 0
+    While i < sample.Length
+        If MPN_Blocks.Field(sample[i], 0) == kind
+            n += 1
+        EndIf
+        i += 1
+    EndWhile
+    Return n
+EndFunction
+
 String[] Function ReadSampleList(String key)
     Int n = StorageUtil.StringListCount(None, key)
     String[] a = Utility.CreateStringArray(n)
@@ -1497,21 +1566,9 @@ Function CheckOwnerInitiative()
     If owner.IsInCombat() || PlayerRef.IsInCombat() || owner.IsInDialogueWithPlayer()
         Return
     EndIf
-    ; MCM: тишина в данжах - позыв не приходит в подземельях (интерьер с
-    ; ванильным ключевиком LocTypeDungeon; wilderness и прочие места не
-    ; считаются данжем) и первые две минуты реального времени после выхода
-    If StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) == 1
-        If MPN_InDungeon()
-            dungeonSeen = True
-            Return
-        ElseIf dungeonSeen
-            dungeonSeen = False
-            dungeonLeftRT = Utility.GetCurrentRealTime()
-        EndIf
-        If dungeonLeftRT > 0.0 && Utility.GetCurrentRealTime() - dungeonLeftRT < 120.0
-            Return
-        EndIf
-    EndIf
+    ; PETPLAY-AI (0.20.1): отдельной тишины в данжах ("Quiet in dungeons") нет -
+    ; в данже блокнуто всё, списки владельца пусты и позыв не приходит сам
+    ; (шлюз "предложить нечего" ниже)
     Float now = Utility.GetCurrentGameTime()
     Float last = StorageUtil.GetFloatValue(None, "MPN_LastOwnerAct", -1.0)
     If last > 0.0 && now - last < hours / 24.0
@@ -1545,17 +1602,23 @@ EndFunction
 
 ; Сам "позыв": адресован владельцу, стилизован под его собственные мысли -
 ; решение (что именно делать - или ничего) остаётся за персонажем.
+; PETPLAY-AI (0.20.3): тексты переписаны пользователем - прежние были слишком
+; общие, новые склоняют владельца к действию. Прежние три (до 0.20.3),
+; закомментированы по его просьбе:
+;     Your eyes wander to <pet>. It has been quiet between you two for a while now. If you want something from your pet - a scene, a rule, an errand, or just an order spoken aloud - this is the moment to decide it and say so.
+;     You catch yourself watching <pet> again. An owner's mind wanders to ideas: something to keep the pet busy, a little scene, a new rule or an errand to run. You are the one who decides here - so decide, and speak.
+;     <pet> is right there, attentive, waiting on your mood as a good pet should. It is your place to give your pet something to do or think about - whatever fits you right now.
 Function SendInitiativeNudge(Actor owner)
     StorageUtil.SetFloatValue(None, "MPN_LastOwnerAct", Utility.GetCurrentGameTime())
     String pet = MPN_State.PetName()
     Int v = Utility.RandomInt(0, 2)
     String text = ""
     If v == 0
-        text = "Your eyes wander to " + pet + ". It has been quiet between you two for a while now. If you want something from your pet - a scene, a rule, an errand, or just an order spoken aloud - this is the moment to decide it and say so."
+        text = "You're getting bored. Maybe it's time to do something fun to your pet."
     ElseIf v == 1
-        text = "You catch yourself watching " + pet + " again. An owner's mind wanders to ideas: something to keep the pet busy, a little scene, a new rule or an errand to run. You are the one who decides here - so decide, and speak."
+        text = "You have so many kinky ideas, you want at least one of them to happen. " + pet + " should take it like a good bitch."
     Else
-        text = pet + " is right there, attentive, waiting on your mood as a good pet should. It is your place to give your pet something to do or think about - whatever fits you right now."
+        text = "Maybe " + pet + "'s life is too easy? Time to do something to them and watch them struggle."
     EndIf
     ; Разнообразие решает настройка игрока ("Owner Limits" в MCM): барьер
     ; повторов механический - запрещённое в меню владельца просто не
@@ -1727,8 +1790,10 @@ Function StartErrand(Actor akSpeaker, String asErrandName)
 EndFunction
 
 ; Почему позыв не приходит прямо сейчас ("" = пора, ждём только доставки).
-; Зеркалит шлюзы CheckOwnerInitiative В ТОМ ЖЕ ПОРЯДКЕ, но без мутаций
-; (dungeonSeen ведёт сам чекер). Меняем шлюзы - меняем и здесь.
+; Зеркалит шлюзы CheckOwnerInitiative В ТОМ ЖЕ ПОРЯДКЕ, но без мутаций.
+; Меняем шлюзы - меняем и здесь.
+; PETPLAY-AI (0.20.1): шлюза данжа здесь нет - в данже списки владельца пусты
+; и позыв останавливает шлюз "предложить нечего"; причина названа ниже.
 ; fromMenu = вызов из MCM: открытое меню (сам MCM) не считаем блокером.
 String Function WhyNoUrge(Bool fromMenu)
     If !aiActive
@@ -1751,12 +1816,10 @@ String Function WhyNoUrge(Bool fromMenu)
     If owner.IsInCombat() || PlayerRef.IsInCombat() || owner.IsInDialogueWithPlayer()
         Return "combat, or you two are talking"
     EndIf
-    If StorageUtil.GetIntValue(None, "MPN_NoDungeonInitiative", 1) == 1
-        If MPN_InDungeon()
-            Return "quiet in dungeons"
-        ElseIf dungeonLeftRT > 0.0 && Utility.GetCurrentRealTime() - dungeonLeftRT < 120.0
-            Return "just left a dungeon (short pause)"
-        EndIf
+    ; PETPLAY-AI (0.20.1): в данже блокнуто всё - предлагаем нечего (шлюз
+    ; "предложить нечего" ниже назвал бы это "nothing to offer right now")
+    If StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1 && MPN_InDungeon()
+        Return "in a dungeon - nothing begins here"
     EndIf
     Float now = Utility.GetCurrentGameTime()
     Float last = StorageUtil.GetFloatValue(None, "MPN_LastOwnerAct", -1.0)

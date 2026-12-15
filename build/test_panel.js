@@ -80,12 +80,12 @@ function pressKey(key, keyCode) {
 }
 
 // One push of data, as MPN_UI.PushOnce sends it. cdGlobal: the global cooldown in game hours (the 14th core field).
-// maxRules: the limit of rules on the pet at once (the 15th core field; 3 unless given). onPet: the rules standing on
-// the pet, each [name, status] (the mpnOnPet record).
+// maxRules: the limit of rules on the pet at once (3 unless given). onPet: the rules standing on the pet, each [name,
+// status] (the mpnOnPet record). Both ride at the end of the core record (15 fields: 14th maxRules, 15th one-per-group).
 function push(gen, rows, ai, cdGlobal, maxRules, onPet) {
   sandbox.mpnBegin();
-  sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '1', '0', '0', String(gen),
-    String(cdGlobal === undefined ? 0 : cdGlobal), String(maxRules === undefined ? 3 : maxRules)].join(SEP));
+  sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '0', '0', String(gen),
+    String(cdGlobal === undefined ? 0 : cdGlobal), String(maxRules === undefined ? 3 : maxRules), '1'].join(SEP));
   sandbox.mpnSeen(['3', '3', ['Gag - a', 'Ask - b', 'Bondage - c'].join(SEP2), '', '2', '2', ['Walkies - a', 'A night on display - b'].join(SEP2),
     '1', '1', ['Delivery - a'], '', 'the Gag rule (1 h ago)', 'none'].join(SEP));
   sandbox.mpnOnPet((onPet || []).map(function (r) { return r[0] + SEP + r[1]; }).join(SEP2));
@@ -162,6 +162,15 @@ function heads() {
   return out;
 }
 function buttonByText(t) { return findIn(function (x) { return x.tagName === 'BUTTON' && x.textContent === t; }); }
+// The section heading a settings row of the Core screen stands under ("" = above the first heading, null = no such row).
+function sectionOfRow(label) {
+  var head = '', found = null;
+  byId.main.children.forEach(function (x) {
+    if (x.tagName === 'H3') { head = x.textContent; }
+    else if (found === null && x.className === 'row' && x.children[0] && x.children[0].className === 'lab' && x.children[0].textContent === label) { found = head; }
+  });
+  return found;
+}
 function switchOf(label) {
   var row = findIn(function (x) { return x.className === 'row' && x.children[0].className === 'lab' && x.children[0].textContent === label; });
   return row ? row.children[1] : null;
@@ -377,9 +386,28 @@ console.log('8. a number field: typed on the keyboard, kept inside its range, ne
 push(11, upper(ROWS), 1, 24);
 byId['tab-core'].fire('click');
 check('core: every number setting is a field with a unit to its right', numberRows(),
-  [['The owner sees at most', '5', 'at a time'], ['Bar repeats of the last', '0', 'orders'], ['Maximum rules', '3', 'on the pet at once'],
-   ['Global cooldown', '24', 'hours'], ['Owner initiative: an urge every', '4', 'hours']]);
+  [['The owner sees at most', '5', 'at a time'], ['Owner initiative: an urge every', '4', 'hours'], ["Don't repeat past", '0', 'events'],
+   ['Maximum rules', '3', 'on the pet at once'], ['Global cooldown', '24', 'hours']]);
+// 0.20.3: the owner's urge sits with the owner, the window and the limit among the blocks
+check('core: the sections in their order - the Petplay settings section is named for the mod',
+  heads(), ['The owner', 'Active rules', 'Blocks', "Mothra's Petplay settings", 'View']);
+check('core: which section holds each setting',
+  [sectionOfRow('Owner initiative: an urge every'), sectionOfRow("Don't repeat past"), sectionOfRow('Maximum rules'), sectionOfRow("Show the mod's story boxes")],
+  ['The owner', 'Blocks', 'Blocks', "Mothra's Petplay settings"]);
 check('core: no - or + buttons', stepButtons(), []);
+// 0.20.1: one dungeon toggle, and it blocks every event there
+check('core: one toggle about dungeons, named for what it blocks',
+  [!!switchOf('Block all events in dungeons'), !!switchOf('Restricting events stay out of dungeons'), !!switchOf('Quiet in dungeons')], [true, false, false]);
+switchOf('Block all events in dungeons').fire('click');
+check('core: the dungeon toggle goes to the mod under the block rule key', lastSent('set'), { cmd: 'set', key: 'MPN_Rule|dungeon', value: 0 });
+// 0.20.2: the one-event-per-group toggle stands with what the owner sees
+check('core: the one-event-per-group toggle stands in the owner block, switched on by default',
+  [switchOf('Show owner at least 1 event from each group if able') !== null,
+   switchOf('Show owner at least 1 event from each group if able').textContent,
+   heads().indexOf('The owner') < heads().indexOf('Active rules')],
+  [true, 'On', true]);
+switchOf('Show owner at least 1 event from each group if able').fire('click');
+check('core: the toggle goes to the mod under its own key', lastSent('set'), { cmd: 'set', key: 'MPN_OnePerGroup', value: 0 });
 check('the page styles the field and the unit', [html.indexOf('input.num {') >= 0, html.indexOf('.unit {') >= 0], [true, true]);
 check('the field asks the host\'s on-screen keyboard for the pad of digits, and "Done" for its Enter key',
   [numField('Global cooldown').attrs.inputmode, numField('Global cooldown').attrs.enterkeyhint,
@@ -412,7 +440,7 @@ pressKey('Enter', 13);
 check('Enter leaves the field and sends nothing more; an emptied field shows the number it means', [doc.activeElement, g.value, g.placeholder, sentCount('set') - sets], [null, '0', '', 0]);
 typeInto('The owner sees at most', '0');
 check('a range that starts at 1: "0" reads 1', [numField('The owner sees at most').value, lastSent('set')], ['1', { cmd: 'set', key: 'MPN_OfferCount', value: 1 }]);
-typeInto('Bar repeats of the last', '3');
+typeInto("Don't repeat past", '3');
 check('the repeat window is typed too', lastSent('set'), { cmd: 'set', key: 'MPN_NoRepeat', value: 3 });
 typeInto('Owner initiative: an urge every', '8');
 check('and the initiative', [lastSent('set'), numField('Owner initiative: an urge every').value], [{ cmd: 'set', key: 'MPN_Initiative', value: 8 }, '8']);
@@ -479,7 +507,7 @@ byId['tab-core'].fire('click');
 check('core: the limit of rules is a number field, with "on the pet at once" to its right',
   [!!numField('Maximum rules'), numField('Maximum rules').value, unitOf('Maximum rules')], [true, '3', 'on the pet at once']);
 check('core: the block "Active rules" stands between the owner\'s settings and the blocks',
-  heads(), ['The owner', 'Active rules', 'Blocks', 'Owner initiative', 'View']);
+  heads(), ['The owner', 'Active rules', 'Blocks', "Mothra's Petplay settings", 'View']);
 check('core: the rules on the pet, each with the status as the mod words it (the page adds nothing)',
   [texts(byId.main, 'on-n'), texts(byId.main, 'on-s')],
   [['Gag', 'Ask', 'Bondage'], ['Active - 5 h left, 2 to drink', "Over - waiting for your owner's word", 'Broken - report to your owner']]);

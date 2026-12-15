@@ -61,7 +61,8 @@ scene - сцена (сцены плагина, собственная сцена
 Причины блока. Ядро (CoreBlock): off (выключен игроком), failed (умерла при
 старте в этом месте - до ручного включения), busy (с 0.16.0: идёт сцена -
 пока она идёт, не начинается ничего), cooldown (0.16.0: не остыл - свой
-кулдаун ивента либо глобальный), dungeon (правило данжа: тег heavy в данже),
+кулдаун ивента либо глобальный), dungeon (правило данжа: в данже блокнуто
+всё - 0.20.1; прежде только тег heavy),
 sense (тег town вне города/дома). Источник: place (механически не начнётся),
 busy (занято), repeat (окно повторов "последние N приказов"), off (выключен
 собственным MCM источника).
@@ -225,14 +226,17 @@ String Function CoreBlock(String kind, String name, String tags) Global
     If SceneOn()
         Return "busy"
     EndIf
+    Int locClass = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
+    ; PETPLAY-AI (0.20.1): правило данжа - в данже блокнуто ВСЁ (решение
+    ; пользователя; до 0.20.1 сюда попадал только тег heavy). Проверка раньше
+    ; кулдауна: в данже каждая плитка называет данж, кулдауны возвращаются
+    ; после выхода. Идущее не трогает - блокнут только новые старты
+    If locClass == 1 && StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1
+        Return "dungeon"
+    EndIf
     ; PETPLAY-AI (0.16.0): кулдаун ивента либо глобальный ещё не истёк
     If CdLeft(kind, name) > 0.0
         Return "cooldown"
-    EndIf
-    Int locClass = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
-    ; правило данжа: сильно ограничивающие ивенты не мешают игроку в данже
-    If locClass == 1 && HasTag(tags, "heavy") && StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1
-        Return "dungeon"
     EndIf
     ; правило смысла: городскому ивенту здесь нечего делать
     If locClass != 0 && HasTag(tags, "town") && StorageUtil.GetIntValue(None, "MPN_Rule|sense", 1) == 1
@@ -250,7 +254,7 @@ String Function ReasonText(String code) Global
     ElseIf code == "cooldown"
         Return "not again so soon"
     ElseIf code == "dungeon"
-        Return "restricting events stay out of dungeons"
+        Return "currently in a dungeon"
     ElseIf code == "sense"
         Return "needs a town or a home"
     ElseIf code == "place"
@@ -258,7 +262,7 @@ String Function ReasonText(String code) Global
     ElseIf code == "busy"
         Return "something else is already going on"
     ElseIf code == "repeat"
-        Return "made not long ago"
+        Return "happened recently"
     ElseIf code == "active"
         Return "already on your pet"
     ElseIf code == "limit"
@@ -290,7 +294,8 @@ EndFunction
 ; пользователем (2026-12-10). Принцип пользователя: владелец понимает
 ; ХАРАКТЕР блока - временный ("потом") или жёсткий ("системный") - и никогда
 ; не слышит про игрока (нет путаницы между игроком и персонажем игрока).
-; Для dungeon/sense - прежние отказы гейта локации дословно; для cooldown
+; Для dungeon/sense - прежние отказы гейта локации дословно (0.20.1: данж -
+; один текст на все виды, блокнуто всё); для cooldown
 ; - "было недавно, вернётся через N" (срок); для busy - "идёт такая-то сцена,
 ; дай ей кончиться" (0.16.0). Тексты cooldown и busy согласованы с
 ; пользователем 2026-12-12: визит к двору получает текст СЦЕНЫ - двор тоже
@@ -331,7 +336,11 @@ String Function Refusal(String kind, String name, String code) Global
             Return "The '" + name + "' errand is closed to you - it is not yours to give. Reach for something else this time."
         EndIf
         Return "The '" + name + "' scene is closed to you - it is not yours to call. Reach for something else this time."
-    ElseIf code == "dungeon" || code == "sense"
+    ; PETPLAY-AI (0.20.1): данж - блокнут все новые ивенты, один текст на все
+    ; виды (текст пользователя: без "your words are still yours")
+    ElseIf code == "dungeon"
+        Return "Nothing begins between you two in a dungeon."
+    ElseIf code == "sense"
         If kind == "errand"
             Return "Errands need people around - a town or a home. Out here you still have your rules - and your words."
         ElseIf kind == "rule"
@@ -840,14 +849,12 @@ EndFunction
 
 ; "Где начинается" для карточки ивента - по тегам. Точное место сцены стоит
 ; в её описании ("inn's common room", "walled city, daytime"); здесь - общая
-; правда правил ядра. Правило данжа выключено - про данжи не упоминаем.
+; правда правил ядра. PETPLAY-AI (0.20.1): пометки "kept out of dungeons" нет -
+; в данже блокнуто всё, правило карточки не описывает.
 String Function WhereText(String tags) Global
     String t = "Anywhere"
     If HasTag(tags, "town")
         t = "A town or a home"
-    EndIf
-    If HasTag(tags, "heavy") && StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) == 1
-        t = t + ", kept out of dungeons"
     EndIf
     Return t
 EndFunction
