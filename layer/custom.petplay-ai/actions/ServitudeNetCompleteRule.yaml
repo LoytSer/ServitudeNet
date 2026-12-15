@@ -1,6 +1,6 @@
 name: ServitudeNetCompleteRule
 description: >-
-  Acknowledge that {{ player.name }} kept a rule (listed as "kept, awaiting
+  Close a rule that has run out (listed as "no longer in effect, awaiting
   your word"): the devices come off, the pet gets a small reward and the
   bond grows.
 

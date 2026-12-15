@@ -13,7 +13,7 @@ parameterMapping:
   - type: speaker
   - type: dynamic
     name: errandName
-    description: "Exact errand name from your list: 'Delivery', 'Fetch', 'Solicitation' or 'Breeding'."
+    description: "Exact errand name from your list: 'Delivery', 'Fetch' or 'Breeding'."
 
 eligibilityRules:
   - conditions:

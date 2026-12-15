@@ -33,7 +33,9 @@ Scriptname MPN_Blocks Hidden
   каждому правилу, публикуют источники до сборки статусов) и настройка
   "MPN_MaxRules" (0-10). Правило из списка блокнуто кодом "active" - на
   карточке его статус; когда правил на питомце не меньше лимита, остальные
-  правила блокнуты кодом "limit";
+  правила блокнуты кодом "limit". Список "MPN_RulesViolated" (0.20.0) - имена
+  правил из него, которые нарушаются прямо сейчас ("тик нарушения": читает
+  MPN_Bridge.CheckRuleViolations);
 - фейлы: FormList "MPN_Failed|<имя сцены>" (Location-формы, где сцена умерла
   при старте) + журнал "MPN_FailedLog" ("имя|место|день");
 - кулдауны (0.16.0, см. секцию "Кулдауны и сцены"): "MPN_CD|<kind>|<name>"
@@ -337,7 +339,7 @@ String Function Refusal(String kind, String name, String code) Global
         EndIf
         Return "That needs a town or a home. Out here you still have your rules - and your words."
     ; PETPLAY-AI (0.19.0): правило уже на питомце - статус словами источника
-    ; ("active, 5 h left" / "kept, awaiting your word" ...). Оба блока
+    ; ("active, 5 h left" / "no longer in effect, awaiting your word" ...). Оба блока
     ; временные: правило снимается словом владельца
     ElseIf code == "active"
         String standing = OnPetToOwner(name)
@@ -1201,6 +1203,26 @@ EndFunction
 
 String Function OnPetToOwner(String name) Global
     Return Field(OnPetRow(name), 2)
+EndFunction
+
+; PETPLAY-AI (0.20.0): список "MPN_RulesViolated" - имена правил из списка
+; выше, которые нарушаются прямо сейчас. "Тик нарушения" - состояние, а не
+; событие: источник отмечает своё правило при публикации списка, ядро читает
+; список в тике моста (MPN_Bridge.CheckRuleViolations) и само решает, когда и
+; что сказать владельцу. Как источник узнаёт о нарушении - его дело: ядро про
+; внутренний код правила не знает.
+
+; Начать список заново - вместе со списком правил
+Function RulesViolatedBegin() Global
+    StorageUtil.StringListClear(None, "MPN_RulesViolated")
+EndFunction
+
+; Отметить правило как нарушаемое прямо сейчас (повтор не дублируется)
+Function RulesViolatedAdd(String name) Global
+    If name == ""
+        Return
+    EndIf
+    StorageUtil.StringListAdd(None, "MPN_RulesViolated", name, False)
 EndFunction
 
 ; Лимит одновременных правил - настройка ядра: 0-10, ключ "MPN_MaxRules",

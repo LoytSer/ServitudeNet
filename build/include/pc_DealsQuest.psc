@@ -3703,9 +3703,26 @@ Function Strike(Int i, Bool failing, String warning)
 	If slotStrikes[i] == 1 && warning != ""
 		Debug.Notification(warning)
 	ElseIf slotStrikes[i] >= 3
+		; PETPLAY-AI (0.20.0): в AI-режиме нарушение - не вердикт. Счётчик
+		; дальше не ломает сделку: она остаётся идущей (фаза 1, таймер идёт),
+		; а мост читает отметку "нарушается прямо сейчас" (MPN_SlotViolated),
+		; сообщает владельцу и тот сам решает, что делать. Правила-задачи MP
+		; рвёт сам - не через счётчик (еда, не выпито к сроку) - они не тронуты.
+		If MPN_AIOn()
+			Return
+		EndIf
 		slotPhase[i] = 3
 		lib.log("[deals] broken: " + DealName(slotDeal[i]))
 	EndIf
+EndFunction
+
+; PETPLAY-AI (0.20.0): предупреждение сделки словами словаря rules - в AI-режиме
+; владелец говорит "rule", "deal" он не знает. Вне AI-режима - текст MP как есть.
+String Function MPN_Warning(String vanilla)
+	If !MPN_AIOn()
+		Return vanilla
+	EndIf
+	Return "Your rule: " + StringUtil.Substring(vanilla, StringUtil.Find(vanilla, ": ") + 2)
 EndFunction
 
 Function CheckSlot(Int i)
@@ -3724,9 +3741,9 @@ Function CheckSlot(Int i)
 		Bool off = !(Worn(slotRend[i]) && Worn(slotRend2[i]))
 		Strike(i, off, "")
 	ElseIf kind == 4
-		Strike(i, InTown() && WearingClothes(), "Your deal: no clothes in town. Take them off!")
+		Strike(i, InTown() && WearingClothes(), MPN_Warning("Your deal: no clothes in town. Take them off!"))
 	ElseIf kind == 7
-		Strike(i, WearingClothes(), "Your deal: no clothes at all. Take them off!")
+		Strike(i, WearingClothes(), MPN_Warning("Your deal: no clothes at all. Take them off!"))
 	ElseIf kind == 6 && slotLeft[i] > 0 && Gagged()
 		DrinkToStrip(i)
 	EndIf
@@ -4182,6 +4199,9 @@ EndFunction
 
 ; Уведомить мост: сделка в слоте i завершилась (фаза 2) или сломана (фаза 3).
 ; Отправляется один раз на смену фазы слота, чтобы не спамить каждый тик.
+; PETPLAY-AI (0.20.0): фаза 3 в AI-режиме теперь наступает только там, где
+; её ставит сам MP помимо счётчика (еда при сделке о еде, не выпито к сроку) -
+; непрерывные сделки счётчик больше не ломает (см. Strike).
 Function MPNNotifyDealPhase(Int i)
 	If i < 0 || i >= MAX_SLOTS || slotDeal[i] <= 0
 		Return
@@ -4381,38 +4401,16 @@ String Function CompleteDealAI(Int slot)
 	Return ""
 EndFunction
 
-; ИИ объявляет сделку сломанной: снять устройство и записать нарушение БЕЗ
-; уведомления и без автоочереди (наказание, если будет, выберет сам ИИ).
-String Function BreakDealAI(Int slot, String why)
-	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
-		Return "no rule in that slot"
-	EndIf
-	; PETPLAY-AI: вердикт за провал. Выдержанную сделку ломать нельзя -
-	; она ждёт слова (CompleteRule). Сломанную модом (фаза 3) владелец
-	; может подтвердить досрочно - до авто-закрытия.
-	If slotPhase[slot] == 2
-		Return "it is already kept - it waits for your word and its reward, not a verdict"
-	EndIf
-	String nm = DealName(slotDeal[slot])
-	ClearSlot(slot)
-	pc_Owner ow = OwnerQ()
-	If ow && ow.HasOwner()
-		ow.RecordOffenseSilent(why, 3)
-	EndIf
-	lib.log("[deals] (ai) broken slot " + slot + " (" + nm + "): " + why)
-	Return ""
-EndFunction
-
 ; PETPLAY-AI: закончить идущую сделку по решению самого владельца (фаза 1):
 ; устройства снимаются, нарушение НЕ записывается, Debt не растёт -
-; отмена из милости / смена планов, не вердикт. Выдержанная (фаза 2) ждёт
-; слова (CompleteRule), сломанная (фаза 3) - уже вердикт или авто-закрытие.
+; отмена из милости / смена планов, не вердикт. Истёкшее (фаза 2) ждёт слова
+; (CompleteRule), сломанная самим MP (фаза 3) - уже вердикт или авто-закрытие.
 String Function EndDealAI(Int slot)
 	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
 		Return "no rule in that slot"
 	EndIf
 	If slotPhase[slot] == 2
-		Return "it is already kept - it waits for your word (ServitudeNetCompleteRule), not an end"
+		Return "it is already over - it waits for your word (ServitudeNetCompleteRule), not an end"
 	ElseIf slotPhase[slot] == 3
 		Return "it is already broken - the pet failed it"
 	EndIf
@@ -4430,7 +4428,7 @@ String Function MPN_DealsText()
 		If slotDeal[i] > 0
 			String one = DealName(slotDeal[i])
 			If slotPhase[i] == 2
-				one = one + " - kept, awaiting your word"
+				one = one + " - no longer in effect, awaiting your word"
 			ElseIf slotPhase[i] == 3
 				one = one + " - broken, awaiting your word"
 			Else
@@ -4456,7 +4454,7 @@ String[] Function MPN_DealLines()
 		If slotDeal[i] > 0
 			String one = DealName(slotDeal[i])
 			If slotPhase[i] == 2
-				one = one + " - kept, awaiting your word"
+				one = one + " - no longer in effect, awaiting your word"
 			ElseIf slotPhase[i] == 3
 				one = one + " - broken, awaiting your word"
 			Else
@@ -4731,4 +4729,16 @@ Int Function MPN_SlotPhase(Int i)
 		Return 0
 	EndIf
 	Return slotPhase[i]
+EndFunction
+
+; PETPLAY-AI (0.20.0): нарушается ли правило в слоте прямо сейчас - только в
+; AI-режиме: счётчик Strike насчитал три провала подряд, а сделка осталась
+; идущей (фаза 1). Ложь вне AI-режима, для пустого и для уже не идущего
+; слота (истёкшее правило MP больше не проверяет). Читает мост для списка
+; "нарушаемых" (MPN_Blocks.RulesViolatedAdd) - "тик нарушения" правила.
+Bool Function MPN_SlotViolated(Int i)
+	If i < 0 || i >= MAX_SLOTS || slotDeal[i] <= 0
+		Return False
+	EndIf
+	Return MPN_AIOn() && slotPhase[i] == 1 && slotStrikes[i] >= 3
 EndFunction

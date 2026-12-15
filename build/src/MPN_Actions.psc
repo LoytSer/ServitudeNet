@@ -16,7 +16,7 @@ ServitudeNetErrand зовут маршрутизатор MPN_Bridge (StartScene 
 StartErrand): он находит строку в массиве вида, проверяет правила ядра и по
 полю источника вызывает старт источника - отсюда StartEvent (сцены MP и
 визит к двору), PutRule, AssignErrand. Прямые цели YAML - только действия
-без ивента каталога: ServitudeNetCompleteRule / EndRule / BreakRule,
+без ивента каталога: ServitudeNetCompleteRule / EndRule,
 PunishPet, Forgive, AdjustBond.}
 
 ; ===========================================================================
@@ -56,11 +56,15 @@ EndFunction
 ; RULE (решение пользователя: владелец есть владелец, "deal" для него смысла
 ; не имеет). Слово deal владельцу и игроку не показывать.
 ; PETPLAY-AI (0.18.0): внутренние имена дотянуты - функции названы по-новому
-; (PutRule / CompleteRule / EndRule / BreakRule), вид события в ядре - слово
+; (PutRule / CompleteRule / EndRule), вид события в ядре - слово
 ; "rule" (настройки игрока со старых ключей "d" перенесены - MPN_Blocks.
 ; MigrateKeys). Остались в API патча MP и в истории: CompleteDealAI и прочие
 ; *Deal* в patch/, ключи MPN_Deal*, ModEvent MPN_DealPhase, слова истории
 ; deal| / event| / errand| (их читает патч).
+; PETPLAY-AI (0.20.0): вердикта за нарушенное правило больше нет - действие
+; ServitudeNetBreakRule и функция BreakRule убраны. Нарушение идущего правила
+; его не прекращает: мост сообщает владельцу (MPN_Bridge.CheckRuleViolations),
+; тот сам решает - слово или ServitudeNetPunishPet.
 
 ; Поставить правило: устройства и таймер ставит Petplay, реплику говорит ИИ.
 ; Зовёт маршрутизатор моста (MPN_Bridge.StartRule) после правил ядра.
@@ -119,32 +123,6 @@ Function CompleteRule(Actor akSpeaker, String asDealName)
         Return
     EndIf
     MPN_Events.SendDealEvent("completed", dealName, "devices unlocked and the pet rewarded", akSpeaker, Pet())
-    NoteActivity("", "")
-EndFunction
-
-; Объявить правило сломанным (нарушение записывается, наказание - на усмотрение ИИ).
-Function BreakRule(Actor akSpeaker, String asDealName, String asReason)
-    If !MPN_State.GuardOk(akSpeaker)
-        Return
-    EndIf
-    pc_DealsQuest d = MPN_State.Deals()
-    If !d
-        Return
-    EndIf
-    Int slot = d.SlotByDealName(asDealName)
-    If slot < 0
-        MPN_Events.SendFeedback("There is no rule called '" + asDealName + "' on your pet.", akSpeaker, Pet())
-        Return
-    EndIf
-    If asReason == ""
-        asReason = "broken by the owner's word"
-    EndIf
-    String err = d.BreakDealAI(slot, asReason)
-    If err != ""
-        MPN_Events.SendFeedback("The rule '" + asDealName + "' cannot be broken: " + err + ".", akSpeaker, Pet())
-        Return
-    EndIf
-    MPN_Events.SendDealEvent("broken", asDealName, asReason, akSpeaker, Pet())
     NoteActivity("", "")
 EndFunction
 

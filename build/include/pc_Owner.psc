@@ -556,18 +556,6 @@ Bool Function MPN_AIOn()
 	Return StorageUtil.GetIntValue(None, "MPN_AI", 0) == 1
 EndFunction
 
-; запись нарушения без уведомления и без автоочереди: ИИ уже сам решил, что делать
-; (например, объявил сделку сломанной через BreakDealAI и выбрал наказание)
-Function RecordOffenseSilent(String what, Int weight)
-	If !HasOwner()
-		Return
-	EndIf
-	Debt += weight
-	StorageUtil.SetStringValue(None, "pc_lastOffense", what)
-	StorageUtil.AdjustIntValue(None, "pc_offenses", 1)
-	Lib().log("[punish] (ai) offense recorded: " + what + " (+" + weight + ", debt " + Debt + ")")
-EndFunction
-
 ; наказание по решению ИИ: та же механика, что Punish(), но без сторибокса -
 ; реплику владельца произносит нейросеть. Строгость задают параметры:
 ; bondLoss <= 0 -> значение MCM (PunishBondLoss), takeGold -> изъять компенсацию.

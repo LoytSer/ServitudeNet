@@ -470,7 +470,7 @@ check('AI off: nobody is sent anything to decide on - no button, and nothing mor
   [!!buttonByText('Trigger now'), lastSent('trigger').name], [false, 'A night on display']);
 
 console.log('10. the limit of rules and the rules on the pet (0.19.0)');
-var ONPET = [['Gag', 'Active - 5 h left, 2 to drink'], ['Ask', 'Completed - report to your owner'], ['Bondage', 'Broken - report to your owner']];
+var ONPET = [['Gag', 'Active - 5 h left, 2 to drink'], ['Ask', "Over - waiting for your owner's word"], ['Bondage', 'Broken - report to your owner']];
 var lim = copy(ROWS);
 lim[0].s = 'blocked'; lim[0].c = 'active'; lim[0].cl = 'r'; lim[0].r = 'Active - 5 h left, 2 to drink';   // Gag: on the pet
 lim[1].s = 'blocked'; lim[1].c = 'limit'; lim[1].cl = 'r'; lim[1].r = 'The limit of rules is reached (3 of 3)';   // Ask: the limit holds
@@ -482,7 +482,7 @@ check('core: the block "Active rules" stands between the owner\'s settings and t
   heads(), ['The owner', 'Active rules', 'Blocks', 'Owner initiative', 'View']);
 check('core: the rules on the pet, each with the status as the mod words it (the page adds nothing)',
   [texts(byId.main, 'on-n'), texts(byId.main, 'on-s')],
-  [['Gag', 'Ask', 'Bondage'], ['Active - 5 h left, 2 to drink', 'Completed - report to your owner', 'Broken - report to your owner']]);
+  [['Gag', 'Ask', 'Bondage'], ['Active - 5 h left, 2 to drink', "Over - waiting for your owner's word", 'Broken - report to your owner']]);
 typeInto('Maximum rules', '4');
 check('core: the typed limit went to the mod', lastSent('set'), { cmd: 'set', key: 'MPN_MaxRules', value: 4 });
 check('core: the field shows what was typed, without waiting for the mod', numField('Maximum rules').value, '4');

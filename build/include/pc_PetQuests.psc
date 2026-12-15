@@ -778,7 +778,7 @@ String Function MPN_AssignErrandAI(String nm)
 		Return "you are not with your pet right now"
 	EndIf
 	Actor who = None
-	If kind == 1 || kind == 2 || kind == 4
+	If kind == 1 || kind == 2
 		who = FindTarget(None)
 		If !who
 			Return "nobody suitable is nearby right now"
@@ -791,32 +791,34 @@ String Function MPN_AssignErrandAI(String nm)
 		StartDeliver(who)
 	ElseIf kind == 2
 		StartFetch(who)
-	ElseIf kind == 4
-		StartSolicit(who)
 	Else
 		StartBreed()
 	EndIf
 	Return ""
 EndFunction
 
-; Тип поручения по имени из меню нейросети: 1 deliver, 2 fetch, 4 solicit,
-; 5 breed. 0 = не распознано.
+; Тип поручения по имени из меню нейросети: 1 deliver, 2 fetch, 5 breed.
+; 0 = не распознано.
+; PETPLAY-AI (0.19.1): Solicitation (тип 4) убран из нашего мода по решению
+; пользователя: не работает, а ниша та же, что у правила «Carry your weight
+; (sell yourself)». Имя не распознаётся, в каталог тип не попадает. Почему он
+; не работает, не разбирался (просьба пользователя). Ванильный старт
+; поручения (StartSolicit) и вес WSolicit не тронуты: вне AI-режима MP
+; работает как раньше.
 Int Function MPN_ErrandKindByName(String nm)
 	If nm == ""
 		Return 0
 	EndIf
-	String[] names = new String[4]
-	Int[] kinds = new Int[4]
+	String[] names = new String[3]
+	Int[] kinds = new Int[3]
 	names[0] = "Delivery"
 	names[1] = "Fetch"
-	names[2] = "Solicitation"
-	names[3] = "Breeding"
+	names[2] = "Breeding"
 	kinds[0] = 1
 	kinds[1] = 2
-	kinds[2] = 4
-	kinds[3] = 5
+	kinds[2] = 5
 	Int i = 0
-	While i < 4
+	While i < 3
 		String n = names[i]
 		If n == nm
 			Return kinds[i]
@@ -841,8 +843,6 @@ String Function MPN_ErrandAssignedText()
 		t = "a delivery errand: carry a package to " + target.GetDisplayName()
 	ElseIf mode == 2
 		t = "a fetch errand: bring back the package " + target.GetDisplayName() + " is holding"
-	ElseIf mode == 4
-		t = "a solicitation errand: the pet's body is promised to " + target.GetDisplayName()
 	ElseIf mode == 5
 		t = "a breeding errand"
 		If partner
@@ -869,6 +869,9 @@ String Function MPN_CurrentErrandText()
 		Return "fetching the package " + target.GetDisplayName() + " is holding"
 	ElseIf mode == 3
 		Return "bringing the package back"
+	; PETPLAY-AI (0.19.1): Solicitation больше не выдаётся, но на сейве,
+	; сохранённом посреди этого поручения, оно всё ещё идёт - честный текст
+	; для него остаётся, пока оно не кончится
 	ElseIf mode == 4
 		Return "serving " + target.GetDisplayName() + " as their promised pet"
 	EndIf
@@ -887,8 +890,6 @@ String Function MPN_ErrandBarName(Int kind)
 		Return "errand|Delivery"
 	ElseIf kind == 2
 		Return "errand|Fetch"
-	ElseIf kind == 4
-		Return "errand|Solicitation"
 	ElseIf kind == 5
 		Return "errand|Breeding"
 	EndIf
@@ -930,8 +931,6 @@ String Function MPN_ErrandBlockReason(Int kind)
 		Return "off|you do not give delivery errands (MCM weight is 0)"
 	ElseIf kind == 2 && WFetch <= 0
 		Return "off|you do not give fetch errands (MCM weight is 0)"
-	ElseIf kind == 4 && WSolicit <= 0
-		Return "off|you do not give solicitation errands (MCM weight is 0)"
 	ElseIf kind == 5 && WBreed <= 0
 		Return "off|you do not give breeding errands (MCM weight is 0)"
 	EndIf
@@ -951,9 +950,6 @@ String Function MPN_ErrandRow(Int kind)
 	ElseIf kind == 2
 		nm = "Fetch"
 		line = "Fetch - have your pet bring back a package someone nearby is holding for you"
-	ElseIf kind == 4
-		nm = "Solicitation"
-		line = "Solicitation - you promise your pet's body to someone nearby"
 	ElseIf kind == 5
 		nm = "Breeding"
 		line = "Breeding - you bring a tame animal for your pet"
@@ -975,14 +971,15 @@ EndFunction
 ; теперь это правило смысла ядра по тегу town). Статусы и выборку "x из y"
 ; строит мост.
 String[] Function MPN_ErrandCatalog()
-	Int[] kinds = new Int[4]
+	; PETPLAY-AI (0.19.1): Solicitation (тип 4) убран из нашего мода - в
+	; каталоге три поручения (см. MPN_ErrandKindByName)
+	Int[] kinds = new Int[3]
 	kinds[0] = 1
 	kinds[1] = 2
-	kinds[2] = 4
-	kinds[3] = 5
-	String[] rows = Utility.CreateStringArray(4)
+	kinds[2] = 5
+	String[] rows = Utility.CreateStringArray(3)
 	Int i = 0
-	While i < 4
+	While i < 3
 		rows[i] = MPN_ErrandRow(kinds[i])
 		i += 1
 	EndWhile

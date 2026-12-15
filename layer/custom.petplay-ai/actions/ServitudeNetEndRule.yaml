@@ -1,9 +1,8 @@
 name: ServitudeNetEndRule
 description: >-
   End one of {{ player.name }}'s running rules by your own decision: the
-  devices come off, nothing is held against the pet. Not the verdict for a
-  violated rule (ServitudeNetBreakRule), not the acknowledgement of a kept one
-  (ServitudeNetCompleteRule).
+  devices come off, nothing is held against the pet. Not the closing of a
+  rule that has run out (ServitudeNetCompleteRule).
 
 questEditorId: MPN_Quest
 scriptName: MPN_Actions

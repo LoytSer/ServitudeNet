@@ -58,6 +58,9 @@ Function OnGameLoaded()
     ; PETPLAY-AI (0.15.2): признак "сборка статусов идёт" не переживает
     ; загрузку - сейв мог быть сделан посреди сборки (см. MPN_Blocks.Begin)
     MPN_Blocks.Commit("")
+    ; PETPLAY-AI (0.20.0): журнал нарушений правил - с нуля: метки реального
+    ; времени не переживают перезапуск игры (см. CheckRuleViolations)
+    ClearViolationLedger()
     ; PETPLAY-AI (0.18.0): флаги видимости действий - с нуля до первой сборки.
     ; В сейве прошлой версии список статусов ещё старого формата (вид - буква
     ; источника), и маршрутизатор не нашёл бы в нём имени. Вернёт их первый
@@ -260,6 +263,9 @@ Function DeactivateAIMode()
     ; PETPLAY-AI (0.16.2): вызов из панели вооружается только в AI-режиме -
     ; не оставляем его на случай повторного включения
     triggerPending = False
+    ; PETPLAY-AI (0.20.0): журнал нарушений правил не оставляем - вне AI-режима
+    ; нарушения решает сам Petplay, счётчики сообщений владельцу не нужны
+    ClearViolationLedger()
     MPN_Events.SendAIEvent(False, MPN_State.Owner(), PlayerRef)
     Debug.Notification("[Petplay AI] Mothra's Petplay runs its own scripts again.")
 EndFunction
@@ -395,7 +401,7 @@ Event OnMPNDealPhase(String strArg, Float numArg)
         Return
     EndIf
     If phase == "done"
-        MPN_Events.SendDealEvent("kept", dealName, "the pet finished the rule; the devices stay locked until the owner acknowledges it", owner, PlayerRef)
+        MPN_Events.SendDealEvent("kept", dealName, "the rule ran out; the devices stay on until the owner frees them", owner, PlayerRef)
     Else
         MPN_Events.SendDealEvent("broken", dealName, "the pet failed the rule", owner, PlayerRef)
     EndIf
@@ -417,12 +423,100 @@ Bool Function NarrationReady(Actor owner)
 EndFunction
 
 ; Реплика-требование решения по сделке (адресована владельцу).
+; PETPLAY-AI (0.20.0): истёкшая сделка - без вердикта "выдержано": правило
+; просто перестало действовать, нарушения разбирались по ходу (CheckRuleViolations).
+; Сорванной ("broken") бывает только та, которую MP рвёт сам помимо счётчика
+; (правила-задачи: еда, не выпито к сроку) - их переделка в следующей итерации.
 Function NarrateDealWord(String phase, String dealName, Actor owner)
     If phase == "done"
-        SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has kept their rule: " + dealName + ". The lock will not open until you acknowledge it.", owner, PlayerRef)
+        SkyrimNetApi.DirectNarration("The rule '" + dealName + "' on your pet " + MPN_State.PetName() + " is no longer in effect. The devices stay on until you free them - ServitudeNetCompleteRule.", owner, PlayerRef)
     Else
         SkyrimNetApi.DirectNarration("Your pet " + MPN_State.PetName() + " has broken their rule: " + dealName + ". What you do about it is entirely your decision.", owner, PlayerRef)
     EndIf
+EndFunction
+
+; ===========================================================================
+; PETPLAY-AI (0.20.0): нарушения правил - информация владельцу, не вердикт
+; ===========================================================================
+; Правило на питомце нарушается прямо сейчас (список MPN_RulesViolated -
+; его публикует источник вместе со списком правил, PublishRulesNow). Правило
+; при этом НЕ прекращается и идёт до своего срока. Факт нарушения обрабатывает
+; ядро, последствия назначает сам владелец - словом или наказанием.
+; Владельцу уходит реплика (DirectNarration): первое сообщение по правилу -
+; устное замечание, каждое следующее - отчитать и наказать
+; (ServitudeNetPunishPet). Между сообщениями по одному правилу - 180 секунд
+; реального времени; счётчик сообщений живёт, пока правило на питомце (ушло -
+; снят, ForgetLeftRules). В MP ничего не пишется: долг (pc_Owner.Debt /
+; "PENDING OFFENSE") нарушение не растит, инициативу владельца не блокирует.
+; Журнал - ключи на None: "MPN_ViolAt|<имя>" (реальное время последнего
+; сообщения), "MPN_ViolN|<имя>" (сколько сообщений было), список имён
+; "MPN_ViolNames". Реальное время не переживает перезапуск игры - журнал
+; чистится при загрузке сейва и при выключении AI-режима.
+; Мир не готов (меню, бой) - реплика не уходит: отметка - состояние, сообщение
+; доставит следующий тик. Одно сообщение за тик.
+
+; Сообщить владельцу о нарушениях. True - реплика ушла в этом тике.
+Bool Function CheckRuleViolations(Actor owner)
+    If !owner || !NarrationReady(owner) || owner.IsInCombat() || PlayerRef.IsInCombat()
+        Return False
+    EndIf
+    Bool told = False
+    Int i = 0
+    While i < StorageUtil.StringListCount(None, "MPN_RulesViolated") && !told
+        String name = StorageUtil.StringListGet(None, "MPN_RulesViolated", i)
+        ; только правило, которое всё ещё на питомце
+        If MPN_Blocks.OnPetRow(name) != ""
+            Float last = StorageUtil.GetFloatValue(None, "MPN_ViolAt|" + name, -1.0)
+            Float now = Utility.GetCurrentRealTime()
+            If last < 0.0 || now - last >= 180.0
+                Int count = StorageUtil.GetIntValue(None, "MPN_ViolN|" + name, 0) + 1
+                StorageUtil.SetFloatValue(None, "MPN_ViolAt|" + name, now)
+                StorageUtil.SetIntValue(None, "MPN_ViolN|" + name, count)
+                StorageUtil.StringListAdd(None, "MPN_ViolNames", name, False)
+                NarrateViolation(name, count, owner)
+                told = True
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    ForgetLeftRules()
+    Return told
+EndFunction
+
+Function NarrateViolation(String name, Int count, Actor owner)
+    String pet = MPN_State.PetName()
+    String text = "Your pet " + pet + " is breaking the rule '" + name + "' right now - give them a verbal remark."
+    If count > 1
+        text = "Your pet " + pet + " is breaking the rule '" + name + "' again - reprimand them and punish them (ServitudeNetPunishPet)."
+    EndIf
+    SkyrimNetApi.DirectNarration(text, owner, PlayerRef)
+    Debug.Trace("[Petplay AI] violation reported (" + count + "): " + name)
+EndFunction
+
+; Правило ушло с питомца (истекло, снято, сорвано самим MP) - его счётчик
+; сообщений больше не нужен
+Function ForgetLeftRules()
+    Int n = StorageUtil.StringListCount(None, "MPN_ViolNames")
+    While n > 0
+        n -= 1
+        String name = StorageUtil.StringListGet(None, "MPN_ViolNames", n)
+        If MPN_Blocks.OnPetRow(name) == ""
+            StorageUtil.StringListRemove(None, "MPN_ViolNames", name)
+            StorageUtil.UnsetIntValue(None, "MPN_ViolN|" + name)
+            StorageUtil.UnsetFloatValue(None, "MPN_ViolAt|" + name)
+        EndIf
+    EndWhile
+EndFunction
+
+Function ClearViolationLedger()
+    Int n = StorageUtil.StringListCount(None, "MPN_ViolNames")
+    While n > 0
+        n -= 1
+        String name = StorageUtil.StringListGet(None, "MPN_ViolNames", n)
+        StorageUtil.UnsetIntValue(None, "MPN_ViolN|" + name)
+        StorageUtil.UnsetFloatValue(None, "MPN_ViolAt|" + name)
+    EndWhile
+    StorageUtil.StringListClear(None, "MPN_ViolNames")
 EndFunction
 
 ; Питомец попросил через диалоговое меню мода: провести время (event),
@@ -653,7 +747,16 @@ Event OnUpdate()
     EndIf
     MPN_MarkGuards()
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): страховка каждый тик
-    CheckOwnerInitiative()
+    ; PETPLAY-AI (0.20.0): нарушение правила - реплика владельцу; когда она
+    ; ушла, позыв инициативы в этом тике лишний
+    Bool violationTold = False
+    Actor violOwner = MPN_State.Owner()
+    If violOwner
+        violationTold = CheckRuleViolations(violOwner)
+    EndIf
+    If !violationTold
+        CheckOwnerInitiative()
+    EndIf
     ; доставка позыва, вооружённого из MCM: кнопка нажимается в меню, а
     ; DirectNarration дойдёт только когда мир снова "играет" - доставляет
     ; первый же тик после закрытия меню (см. TestNudge)
@@ -968,29 +1071,41 @@ EndFunction
 ; [MP PLUGIN SECTION] PETPLAY-AI (0.19.0): правила на питомце - список пула
 ; (MPN_Blocks.RulesNowBegin / RulesNowAdd): по каждому занятому слоту MP -
 ; имя и статус двумя голосами. Игроку (панель): "Active - 5 h left",
-; "Completed - report to your owner", "Broken - report to your owner".
+; "Over - waiting for your owner's word", "Broken - report to your owner".
 ; Владельцу (отказ на повторный приказ) - те же слова, что в его строке
-; "Rules on the pet" (MPN_DealsText). Фазы MP: 1 идёт, 2 выдержано (ждёт
-; слова), 3 сорвано (ждёт слова). Какой-то статус уйдёт - меняется только
-; эта функция: ядро и страница панели знают лишь список.
+; "Rules on the pet" (MPN_DealsText). Фазы MP: 1 идёт, 2 истекло (ждёт слова;
+; PETPLAY-AI (0.20.0): без вердикта "выдержано" - правило просто перестало
+; действовать), 3 сорвано самим MP (ждёт слова; так рвутся только
+; правила-задачи). Какой-то статус уйдёт - меняется только эта функция: ядро
+; и страница панели знают лишь список.
+; PETPLAY-AI (0.20.0): идущее правило, которое нарушается прямо сейчас
+; (pc_DealsQuest.MPN_SlotViolated), попадает в список "нарушаемых"
+; (MPN_Blocks.RulesViolatedAdd) - его читает CheckRuleViolations - и его
+; статус получает пометку нарушения.
 Function PublishRulesNow(pc_DealsQuest d)
     d.Setup()                   ; слоты могут ещё не быть созданы в этом сеансе
     MPN_Blocks.RulesNowBegin()
+    MPN_Blocks.RulesViolatedBegin()
     Int i = 0
     While i < d.MAX_SLOTS
         Int id = d.SlotDeal(i)
         If id > 0
+            String name = d.DealName(id)
             String toPlayer = "Active - " + d.SlotText(i)
             String toOwner = "active, " + d.SlotText(i)
             Int phase = d.MPN_SlotPhase(i)
             If phase == 2
-                toPlayer = "Completed - report to your owner"
-                toOwner = "kept, awaiting your word"
+                toPlayer = "Over - waiting for your owner's word"
+                toOwner = "no longer in effect, awaiting your word"
             ElseIf phase == 3
                 toPlayer = "Broken - report to your owner"
                 toOwner = "broken, awaiting your word"
+            ElseIf d.MPN_SlotViolated(i)
+                MPN_Blocks.RulesViolatedAdd(name)
+                toPlayer = toPlayer + " - being violated"
+                toOwner = toOwner + ", being violated right now"
             EndIf
-            MPN_Blocks.RulesNowAdd(d.DealName(id), toPlayer, toOwner)
+            MPN_Blocks.RulesNowAdd(name, toPlayer, toOwner)
         EndIf
         i += 1
     EndWhile
@@ -1477,7 +1592,7 @@ EndFunction
 ; Вызов ивента руками (0.16.2): кнопка "Trigger now" на карточке ивента в панели
 ;
 ; Для проверки кулдаунов и блоков игрок пишет в SkyrimNet прямую наррацию
-; вроде "Lydia decides to start a Solicitation errand." - кнопка делает то
+; вроде "Lydia decides to start a Delivery errand." - кнопка делает то
 ; же самое: владельцу уходит DirectNarration "владелец решает начать
 ; <ивент>", а что делать, решает его LLM через своё обычное действие. Все
 ; блоки работают как в игре: ивент на своём кулдауне (или выключен) -

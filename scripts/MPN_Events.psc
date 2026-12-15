@@ -53,7 +53,8 @@ Function SendDealEvent(String action, String deal, String details, Actor akOwner
     If action == "offered"
         text = o + " set a new rule for " + p + ": " + deal + " - " + details
     ElseIf action == "kept"
-        text = o + " saw that " + p + " kept the rule: " + deal + ". The devices stay locked until " + o + " acknowledges it"
+        ; PETPLAY-AI (0.20.0): истёкшее правило - без вердикта "выдержано"
+        text = "The rule '" + deal + "' on " + p + " is no longer in effect - it waits for " + o + "'s word"
     ElseIf action == "completed"
         text = o + " released " + p + " from the rule '" + deal + "' and gave a small reward"
     ElseIf action == "broken"

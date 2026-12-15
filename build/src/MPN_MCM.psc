@@ -146,9 +146,9 @@ Function RenderOfferPage()
         Return
     EndIf
 
-    ; активные сделки - цели для Complete / End / Break
+    ; активные сделки - цели для Complete / End
     String[] act = d.MPN_DealLines()
-    AddHeaderOption("Rules on the pet (complete / end / break)")
+    AddHeaderOption("Rules on the pet (complete / end)")
     If act.Length == 0
         AddTextOption("", "none")
     Else
