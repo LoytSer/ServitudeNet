@@ -176,6 +176,8 @@ Function RenderOfferPage()
         AddSampleSection("Rules shown to the owner", "MPN_SampleDeals", "MPN_DealShown", "MPN_DealTotal")
         AddSampleSection("Scenes shown to the owner", "MPN_SampleEvents", "MPN_EventShown", "MPN_EventTotal")
         AddSampleSection("Errands shown to the owner", "MPN_SampleErrands", "MPN_ErrandShown", "MPN_ErrandTotal")
+        ; PETPLAY-AI (0.21.0): трюки - разовые действия
+        AddSampleSection("Tricks shown to the owner", "MPN_SampleTricks", "MPN_TrickShown", "MPN_TrickTotal")
         AddBlockedSection()
         AddFailedSection()
     EndIf

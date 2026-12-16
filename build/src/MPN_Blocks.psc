@@ -314,6 +314,9 @@ String Function Refusal(String kind, String name, String code) Global
             Return "No rule while '" + scene + "' is still going on - it can wait until the scene is over."
         ElseIf kind == "errand"
             Return "No errand while '" + scene + "' is still going on - your pet is not yours to send off until it is over."
+        ; PETPLAY-AI (0.21.0): трюк - разовое действие; текст сцены не годится
+        ElseIf kind == "trick"
+            Return "No trick while '" + scene + "' is still going on - it can wait until the scene is over."
         EndIf
         ; сцена плагина, сцена ядра и визит к двору - один текст (двор тоже
         ; сцена - решение пользователя 2026-12-12)
@@ -321,11 +324,13 @@ String Function Refusal(String kind, String name, String code) Global
     ElseIf code == "cooldown"
         String when = CdWhen(kind, name)
         If CdByGlobal(kind, name)
-            Return "Nothing new begins between you two just yet - your pet has had their fill of late. The next rule, errand or scene can start in " + when + "; your words are always yours."
+            Return "Nothing new begins between you two just yet - your pet has had their fill of late. The next rule, errand, trick or scene can start in " + when + "; your words are always yours."
         ElseIf kind == "rule"
             Return "The rule '" + name + "' was set not long ago - it comes round again in " + when + ". Reach for something else this time."
         ElseIf kind == "errand"
             Return "The '" + name + "' errand was given not long ago - it comes round again in " + when + ". Reach for something else this time."
+        ElseIf kind == "trick"
+            Return "The '" + name + "' trick was had not long ago - it comes round again in " + when + ". Reach for something else this time."
         EndIf
         ; сцены и визит к двору - один текст (решение пользователя 2026-12-12)
         Return "The '" + name + "' scene was held not long ago - it comes round again in " + when + ". Reach for something else this time."
@@ -334,6 +339,8 @@ String Function Refusal(String kind, String name, String code) Global
             Return "The rule '" + name + "' is closed to you - it is not yours to set. Reach for something else this time."
         ElseIf kind == "errand"
             Return "The '" + name + "' errand is closed to you - it is not yours to give. Reach for something else this time."
+        ElseIf kind == "trick"
+            Return "The '" + name + "' trick is closed to you - it is not yours to have. Reach for something else this time."
         EndIf
         Return "The '" + name + "' scene is closed to you - it is not yours to call. Reach for something else this time."
     ; PETPLAY-AI (0.20.1): данж - блокнут все новые ивенты, один текст на все

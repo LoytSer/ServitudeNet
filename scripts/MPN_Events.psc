@@ -44,6 +44,11 @@ String Function TypeErrand() Global
     Return "ServitudeNet_errand"
 EndFunction
 
+; PETPLAY-AI (0.21.0): разовые действия (трюки) - свой тип события в истории
+String Function TypeTrick() Global
+    Return "ServitudeNet_trick"
+EndFunction
+
 ; --- отправка ---
 
 Function SendDealEvent(String action, String deal, String details, Actor akOwner, Actor akPet) Global
@@ -197,6 +202,14 @@ Function SendErrandEvent(String action, String details, Actor akOwner, Actor akP
         text = akOwner.GetDisplayName() + " errand: " + details
     EndIf
     SkyrimNetApi.RegisterEvent(TypeErrand(), text + ".", akOwner, akPet)
+EndFunction
+
+; PETPLAY-AI (0.21.0): владелец велел трюк - разовое действие (в MP это
+; мгновенная сделка). Оно происходит сразу, поэтому событие говорит о нём
+; как о случившемся.
+Function SendTrickEvent(String name, Actor akOwner, Actor akPet) Global
+    String text = akOwner.GetDisplayName() + " had " + akPet.GetDisplayName() + " do the '" + name + "' trick."
+    SkyrimNetApi.RegisterEvent(TypeTrick(), text, akOwner, akPet)
 EndFunction
 
 ; Как нарушение называется для владельца. Внутри Mothra's Petplay

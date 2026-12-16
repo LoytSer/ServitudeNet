@@ -12,10 +12,11 @@ MP PLUGIN SECTION (инвариант 0.13.0): dispatch-слой. Пока те�
 
 PETPLAY-AI (0.18.0): старт ивента по имени - не прямая цель YAML, а маршрут
 через мост. Действия слоя ServitudeNetScene / ServitudeNetRule /
-ServitudeNetErrand зовут маршрутизатор MPN_Bridge (StartScene / StartRule /
-StartErrand): он находит строку в массиве вида, проверяет правила ядра и по
+ServitudeNetErrand / ServitudeNetTrick (0.21.0) зовут маршрутизатор MPN_Bridge
+(StartScene / StartRule / StartErrand / StartTrick): он находит строку в
+массиве вида, проверяет правила ядра и по
 полю источника вызывает старт источника - отсюда StartEvent (сцены MP и
-визит к двору), PutRule, AssignErrand. Прямые цели YAML - только действия
+визит к двору), PutRule, AssignErrand, DoTrick. Прямые цели YAML - только действия
 без ивента каталога: ServitudeNetCompleteRule / EndRule,
 PunishPet, Forgive, AdjustBond.}
 
@@ -100,6 +101,45 @@ Function PutRule(Actor akSpeaker, String asDealName)
     ; отсчитываются с момента приказа
     MPN_Blocks.StartCooldowns("rule", d.DealName(id))
     NoteActivity("deal", d.DealName(id))
+EndFunction
+
+; PETPLAY-AI (0.21.0): трюк - разовое действие (в MP это мгновенная сделка:
+; Sex with your spouse, Solo show). Происходит сразу, слота не занимает, до
+; своего конца идёт без владельца. Зовёт маршрутизатор моста
+; (MPN_Bridge.StartTrick) после правил ядра. Механику пускает тот же
+; ApplyDealAI - с его честными отказами (не время, занято, окно повторов).
+Function DoTrick(Actor akSpeaker, String asTrickName)
+    If !MPN_State.GuardOk(akSpeaker)
+        Return
+    EndIf
+    pc_DealsQuest d = MPN_State.Deals()
+    If !d
+        Return
+    EndIf
+    Int id = d.DealIdByName(asTrickName)
+    If id == 0 || !d.DealInstant(id)
+        MPN_Events.SendFeedback("You know no trick called '" + asTrickName + "'. Pick a name from your trick list.", akSpeaker, Pet())
+        Return
+    EndIf
+    ; PETPLAY-AI (0.14.0): блок ЯДРА - та же функция, что строит статус
+    ; в каталоге; правда плагина (DealUsable, окно повторов) - внутри
+    ; ApplyDealAI, той же функцией, что строит каталог
+    String core = MPN_Blocks.CoreBlock("trick", d.DealName(id), "")
+    If core != ""
+        MPN_Blocks.Trace("trick", d.DealName(id), core)
+        MPN_Events.SendFeedback(MPN_Blocks.Refusal("trick", d.DealName(id), core), akSpeaker, Pet())
+        Return
+    EndIf
+    String err = d.ApplyDealAI(id)
+    If err != ""
+        MPN_Events.SendFeedback("The trick '" + asTrickName + "' cannot happen now: " + err + ".", akSpeaker, Pet())
+        Return
+    EndIf
+    MPN_Events.SendTrickEvent(d.DealName(id), akSpeaker, Pet())
+    ; PETPLAY-AI (0.16.0): кулдауны (глобальный и собственный) отсчитываются
+    ; с момента приказа
+    MPN_Blocks.StartCooldowns("trick", d.DealName(id))
+    NoteActivity("trick", d.DealName(id))
 EndFunction
 
 ; Признать правило выполненным: снять устройство, наградить, +bond.

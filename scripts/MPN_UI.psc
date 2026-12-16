@@ -669,6 +669,8 @@ EndFunction
 ; всего, список сцен, показано поручений, всего, список поручений, идущее
 ; поручение, строка Lately, правила на питомце. PETPLAY-AI (0.18.0): поля
 ; "дело двора" нет - визит к двору стоит строкой в списке сцен.
+; PETPLAY-AI (0.21.0): 16 полей - добавлены показано трюков, всего, список
+; трюков (в конце записи).
 String Function SeenRecord(String sep, String sep2)
     Return StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + sep + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) + sep \
         + ListText("MPN_SampleDeals", sep2) + sep + StorageUtil.GetStringValue(None, "MPN_WhyNoDeal", "") + sep \
@@ -677,7 +679,9 @@ String Function SeenRecord(String sep, String sep2)
         + StorageUtil.GetIntValue(None, "MPN_ErrandShown", 0) + sep + StorageUtil.GetIntValue(None, "MPN_ErrandTotal", 0) + sep \
         + ListText("MPN_SampleErrands", sep2) + sep \
         + StorageUtil.GetStringValue(None, "MPN_ErrandText", "") + sep \
-        + StorageUtil.GetStringValue(None, "MPN_HistoryText", "") + sep + StorageUtil.GetStringValue(None, "MPN_Deals", "")
+        + StorageUtil.GetStringValue(None, "MPN_HistoryText", "") + sep + StorageUtil.GetStringValue(None, "MPN_Deals", "") + sep \
+        + StorageUtil.GetIntValue(None, "MPN_TrickShown", 0) + sep + StorageUtil.GetIntValue(None, "MPN_TrickTotal", 0) + sep \
+        + ListText("MPN_SampleTricks", sep2)
 EndFunction
 
 ; Список StorageUtil одной строкой, элементы через разделитель

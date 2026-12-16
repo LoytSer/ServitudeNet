@@ -52,6 +52,14 @@
 #### Errands you can send your pet on{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
 {{ errandMenu }}
 {% endif %}
+{% set trickMenu = papyrus_util("GetStringValue", "none", "MPN_TrickMenu", "") %}
+{% if length(trickMenu) > 0 %}
+{% set shown = papyrus_util("GetIntValue", "none", "MPN_TrickShown", 0) %}
+{% set total = papyrus_util("GetIntValue", "none", "MPN_TrickTotal", 0) %}
+
+#### Tricks you can have your pet do{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
+{{ trickMenu }}
+{% endif %}
 {% set petLaws = papyrus_util("GetStringValue", "none", "MPN_LawsText", "") %}
 {% if length(petLaws) > 0 %}
 - The law on your pet here: {{ petLaws }}

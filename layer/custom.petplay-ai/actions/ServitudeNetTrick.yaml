@@ -1,0 +1,33 @@
+name: ServitudeNetTrick
+description: >-
+  Have {{ player.name }} do a trick right now: the exact name from your
+  trick list.
+
+questEditorId: MPN_Quest
+scriptName: MPN_Bridge
+executionFunctionName: StartTrick
+
+parameterMapping:
+  - type: speaker
+  - type: dynamic
+    name: trickName
+    description: "Exact trick name from your trick list."
+
+eligibilityRules:
+  - conditions:
+      # MPN_CanTrick: at least one trick is unblocked - written by MPN_Bridge.PublishKindFlags, mirrored on the owner actor
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_CanTrick", 0]
+        comparisonOperator: "=="
+        expectedValue: 1
+      - decoratorName: is_in_combat
+        arguments: ["currentActor"]
+        comparisonOperator: "=="
+        expectedValue: false
+    logicalOperator: AND
+    required: true
+
+eventString: "{{ actor_name }} had {{ player.name }} do the trick '{{ trickName }}'."
+isShortLived: false
+enabled: true
+defaultPriority: 5

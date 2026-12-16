@@ -87,7 +87,7 @@ function push(gen, rows, ai, cdGlobal, maxRules, onPet) {
   sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '0', '0', String(gen),
     String(cdGlobal === undefined ? 0 : cdGlobal), String(maxRules === undefined ? 3 : maxRules), '1'].join(SEP));
   sandbox.mpnSeen(['3', '3', ['Gag - a', 'Ask - b', 'Bondage - c'].join(SEP2), '', '2', '2', ['Walkies - a', 'A night on display - b'].join(SEP2),
-    '1', '1', ['Delivery - a'], '', 'the Gag rule (1 h ago)', 'none'].join(SEP));
+    '1', '1', ['Delivery - a'], '', 'the Gag rule (1 h ago)', 'none', '1', '2', ['Solo show - a'].join(SEP2)].join(SEP));
   sandbox.mpnOnPet((onPet || []).map(function (r) { return r[0] + SEP + r[1]; }).join(SEP2));
   var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off, r.cd || '0', r.src].join(SEP); });
   if (batch.length > 3) { sandbox.mpnRows(batch.slice(0, 3).join(SEP2)); }
@@ -114,6 +114,7 @@ var ROWS = [
   { k: 'scene', n: 'Walkies', s: 'blocked', c: 'sense', cl: 'r', r: 'needs a town or a home', t: "The 'Walkies' scene does not begin here", d: 'Walkies - a walk', w: 'A town or a home', off: '0', src: 'mp' },
   { k: 'scene', n: 'A night on display', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'A night on display - x', d: 'A night on display - x', w: 'Anywhere', off: '0', src: 'core' },
   { k: 'errand', n: 'Delivery', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'Delivery - carry', d: 'Delivery - carry', w: 'A town or a home', off: '0', src: 'mp' },
+  { k: 'trick', n: 'Solo show', s: 'scope', c: '', cl: 'g', r: 'not available', t: 'Solo show - x', d: 'Solo show - x', w: 'Anywhere', off: '0', src: 'mp' },
   { k: 'scene', n: 'Meeting with the Jarl', s: 'blocked', c: 'place', cl: 'r', r: 'it does not begin here', t: 'there is no court here', d: '', w: 'A town or a home', off: '0', src: 'mp' }
 ];
 function copy(rows) {
@@ -242,10 +243,10 @@ var viewRow = findIn(function (x) { return x.className === 'btnrow' && x.textCon
 check('core: "Ask the mod again" sits in the View row, after the other three', viewRow.children.map(function (c) { return c.textContent; }),
   ['What the owner sees', 'Redraw the sample', 'Re-enable all failed scenes', 'Ask the mod again']);
 byId['tab-mp'].fire('click');
-check('Mothra tab: by groups, in each group by state then name', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
-check('statuses in the same order', texts(byId.main, 'ev-s'), [LISTS, DRAWN, 'It does not begin here', 'Needs a town or a home', LISTS]);
-check('colour classes', texts(byId.main, 'ev').map(function () { return 0; }).length, 5);
-check('group headers', heads(), ['Rules', 'Scenes', 'Errands']);
+check('Mothra tab: by groups, in each group by state then name', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show']);
+check('statuses in the same order', texts(byId.main, 'ev-s'), [LISTS, DRAWN, 'It does not begin here', 'Needs a town or a home', LISTS, LISTS]);
+check('colour classes', texts(byId.main, 'ev').map(function () { return 0; }).length, 6);
+check('group headers', heads(), ['Rules', 'Scenes', 'Errands', 'Tricks']);
 check('no "Deals" on the tab', byId.main.textContent.indexOf('Deals') >= 0, false);
 check('no "Nothing here"', byId.main.textContent.indexOf('Nothing here right now.') < 0, true);
 byId['tab-own'].fire('click');
@@ -271,7 +272,7 @@ buttonByText('Back').fire('click');
 check('tab: the tile is dimmed', tile('Gag').className, 'ev x');
 check('tab: switched-off tile sorts last in its group', texts(byId.main, 'ev-n').slice(0, 2), ['Ask', 'Gag']);
 check('tab: the tile says so', texts(byId.main, 'ev-s')[1], 'Switched off by you');
-check('the names were never touched', texts(byId.main, 'ev-n'), ['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
+check('the names were never touched', texts(byId.main, 'ev-n'), ['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show']);
 
 console.log('3. the same build again - the switch stays; a newer build - the mod\'s state');
 push(1, upper(ROWS));
@@ -280,7 +281,7 @@ check('same build: still switched off', texts(byId.main, 'ev-s')[1], 'Switched o
 check('same build: stale note stays', texts(byId.main, 'stale').length, 1);
 push(2, upper(ROWS));
 byId['tab-mp'].fire('click');
-check('new build: the mod\'s state', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
+check('new build: the mod\'s state', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show']);
 check('new build: stale note gone', texts(byId.main, 'stale').length, 0);
 
 console.log('4. "Try again here" for a scene that failed here');
@@ -307,7 +308,8 @@ byId['tab-core'].fire('click');
 check('core: no stale note', texts(byId.main, 'stale').length, 0);
 buttonByText('What the owner sees').fire('click');
 check('seen: the lists', [byId.main.textContent.indexOf('Gag - a') >= 0, byId.main.textContent.indexOf('Delivery - a') >= 0], [true, true]);
-check('seen: the section names', heads(), ['Rules shown to the owner', 'Scenes shown to the owner', 'Errands shown to the owner', 'The rest of the owner\'s picture']);
+check('seen: the section names', heads(), ['Rules shown to the owner', 'Scenes shown to the owner', 'Errands shown to the owner', 'Tricks shown to the owner (1 of 2 - there may be more)', 'The rest of the owner\'s picture']);
+check('seen: the tricks, with "x of y"', byId.main.textContent.indexOf('Solo show - a') >= 0 && byId.main.textContent.indexOf('1 of 2') >= 0, true);
 check('seen: rules on the pet', byId.main.textContent.indexOf('Rules on the pet') >= 0, true);
 check('seen: no separate court row - the court visit stands inside the scene list', byId.main.textContent.indexOf('Court matters') < 0, true);
 check('seen: no "Deals" on the screen', byId.main.textContent.indexOf('Deals') >= 0, false);
@@ -318,7 +320,7 @@ check('no events: the note', byId.main.textContent.indexOf('Nothing here right n
 check('no events: the page log says so', [endLog().indexOf('rows 0 of 0') >= 0, endLog().indexOf('kinds {}') >= 0], [true, true]);
 push(6, upper(ROWS), 0);
 check('AI off: the tabs say so', byId.main.textContent.indexOf('AI mode is off') >= 0, true);
-check('the page log names the kinds as they arrived (lower-cased)', endLog().indexOf('kinds {"rule":2,"scene":3,"errand":1}') >= 0, true);
+check('the page log names the kinds as they arrived (lower-cased)', endLog().indexOf('kinds {"rule":2,"scene":3,"errand":1,"trick":1}') >= 0, true);
 sandbox.mpnBegin();
 sandbox.mpnRows(['rule', 'Gag', 'scope'].join(SEP));
 sandbox.mpnEnd('1');
@@ -330,7 +332,7 @@ byId['tab-mp'].fire('click');
 tile('Gag').fire('click');
 check('a card is open', !!findIn(function (x) { return x.className === 'card'; }), true);
 sandbox.mpnOpen();
-check('mpnOpen: back on the tab, every event there', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery']);
+check('mpnOpen: back on the tab, every event there', texts(byId.main, 'ev-n'), ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show']);
 pressKey('Escape', 27);
 check('on a tab: Escape asks the mod to close', lastSent('close'), { cmd: 'close' });
 
@@ -349,8 +351,8 @@ push(8, cd, 1, 36);
 check('core: the lists are marked to catch up when the page is drawn again', texts(byId.main, 'stale'), [STALE]);
 byId['tab-mp'].fire('click');
 check('tab: within its group an event on its cooldown sorts after the available ones and says how long is left',
-  [texts(byId.main, 'ev-n'), texts(byId.main, 'ev-s')], [['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery'],
-    [DRAWN, 'On cooldown - back in 3 days', 'It does not begin here', 'Needs a town or a home', LISTS]]);
+  [texts(byId.main, 'ev-n'), texts(byId.main, 'ev-s')], [['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show'],
+    [DRAWN, 'On cooldown - back in 3 days', 'It does not begin here', 'Needs a town or a home', LISTS, LISTS]]);
 check('tab: it has the colour of a block that clears by itself', tile('Gag').className, 'ev r');
 tile('Ask').fire('click');
 check('card: the cooldown of the event is a number field, with "days" to its right',

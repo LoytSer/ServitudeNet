@@ -64,7 +64,7 @@ Function OnGameLoaded()
     ; источника), и маршрутизатор не нашёл бы в нём имени. Вернёт их первый
     ; тик моста. Флаги отдельных действий сцены ядра и двора ушли вместе с
     ; действиями - их ключи снимаем.
-    PublishKindFlags(0, 0)         ; PETPLAY-AI (0.18.1): глобальная форма и зеркало на владельце
+    PublishKindFlags(0, 0, 0)         ; PETPLAY-AI (0.18.1): глобальная форма и зеркало на владельце
     StorageUtil.UnSetIntValue(None, "MPN_CanOwnScene")
     StorageUtil.UnSetIntValue(None, "MPN_CourtOpen")
     MPN_MarkGuards()              ; стражи рядом при загрузке - сразу с меткой
@@ -253,7 +253,7 @@ Function DeactivateAIMode()
     UnregisterForUpdate()
     ; PETPLAY-AI (0.14.0): тик остановлен - закрываем виды, чтобы действия
     ; слоя не оставались доступными по старым флагам
-    PublishKindFlags(0, 0)
+    PublishKindFlags(0, 0, 0)
     ; PETPLAY-AI (0.16.0): флаг сцены - тоже закрыть: вне AI-режима блоки ядра
     ; не действуют, не оставляем после себя "сцена идёт" (она могла кончиться,
     ; пока режим был выключен - крючки работают только в AI-режиме)
@@ -807,6 +807,7 @@ Function PublishSnapshot()
             ; прежнему владельцу не оставляем
             StorageUtil.UnSetIntValue(markedOwner, "MPN_CanScene")
             StorageUtil.UnSetIntValue(markedOwner, "MPN_CanErrand")
+            StorageUtil.UnSetIntValue(markedOwner, "MPN_CanTrick")
         EndIf
         If owner
             StorageUtil.SetIntValue(owner, MPN_State.KeyIsOwner(), 1)
@@ -924,6 +925,11 @@ Function PublishSnapshot()
         MPN_Blocks.KeysMigrated("core")
     EndIf
     MPN_Blocks.AddKind("errand", MPN_State.MPErrandCatalog(), True, sk, "mp", MPN_Blocks.LegacyKind("mp", "r"))
+    ; PETPLAY-AI (0.21.0): трюки - разовые действия (в MP это мгновенные сделки,
+    ; ids 28/29). Вид четвёртый. Настройка "выключен" переезжает со старого ключа
+    ; правила ниже, отдельным проходом (LegacyKind("mp", "rule") нельзя -
+    ; закрыл бы перенос сцен и поручений)
+    MPN_Blocks.AddKind("trick", MPN_State.MPTrickCatalog(), True, sk, "mp")
     pc_PetQuests pq = MPN_State.PQ()
     If pq
         StorageUtil.SetStringValue(None, "MPN_ErrandText", pq.MPN_CurrentErrandText())
@@ -969,6 +975,18 @@ Function PublishSnapshot()
     If d && MPN_State.Em() && MPN_State.PQ()
         MPN_Blocks.KeysMigrated("mp")
     EndIf
+    ; PETPLAY-AI (0.21.0): до 0.21.0 трюки были правилами - их настройки
+    ; ("выключен", кулдаун) лежат под ключом правила. Переносим один раз,
+    ; после флага переноса MP (иначе повторялся бы каждый тик)
+    If StorageUtil.GetIntValue(None, "MPN_KeysMigrated|tricks", 0) == 0
+        String[] trickRows = MPN_State.MPTrickCatalog()
+        Int ti = 0
+        While ti < trickRows.Length
+            MPN_Blocks.MigrateKeys("rule", "", "trick", MPN_Blocks.RowName(trickRows[ti]))
+            ti += 1
+        EndWhile
+        StorageUtil.SetIntValue(None, "MPN_KeysMigrated|tricks", 1)
+    EndIf
     ; PETPLAY-AI (0.19.0): лимит ядра закрыл все правила - причина пустого
     ; списка владельца (строка "none: ..." в промпте) называет его, а не то,
     ; что нашёл MP. Мгновенные правила под лимит не попадают: пока хоть одно
@@ -984,7 +1002,7 @@ Function PublishSnapshot()
     ; вид блокнут целиком - действие владельцу не показывается вовсе. Любой
     ; неблокнутый ивент вида (в скоупе, скрытый или ещё до выборки) открывает
     ; действие - скрытые владелец зовёт по имени
-    PublishKindFlags(MPN_Blocks.Flag(MPN_Blocks.AnyAvail("scene", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("errand", sk)))
+    PublishKindFlags(MPN_Blocks.Flag(MPN_Blocks.AnyAvail("scene", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("errand", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("trick", sk)))
     ; прилипчивая выборка N из доступных (ключи "kind|name")
     String[] sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), offerN)
     ; PETPLAY-AI (0.20.2): гарантия «хотя бы одна сцена» (0.11.0, всегда
@@ -1010,6 +1028,11 @@ Function PublishSnapshot()
     StorageUtil.SetIntValue(None, "MPN_ErrandShown", MPN_Blocks.Count("errand", "scope", sk))
     StorageUtil.SetIntValue(None, "MPN_ErrandTotal", MPN_Blocks.Count("errand", "scope", sk) + MPN_Blocks.Count("errand", "hidden", sk))
     WriteSampleList("MPN_SampleErrands", MPN_Blocks.Lines("errand", "scope", sk))
+    ; PETPLAY-AI (0.21.0): витрина трюков - те же ключи, что у прочих видов
+    StorageUtil.SetStringValue(None, "MPN_TrickMenu", MPN_Blocks.Menu("trick", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_TrickShown", MPN_Blocks.Count("trick", "scope", sk))
+    StorageUtil.SetIntValue(None, "MPN_TrickTotal", MPN_Blocks.Count("trick", "scope", sk) + MPN_Blocks.Count("trick", "hidden", sk))
+    WriteSampleList("MPN_SampleTricks", MPN_Blocks.Lines("trick", "scope", sk))
 
     ; висящее нарушение (пока нейросеть не решила)
     Int pending = ow.Debt
@@ -1154,9 +1177,11 @@ EndFunction
 ; только сравнением с нулём (примеры HWS). Глобальная копия - для шаблонов
 ; промптов и диагностики. Владельца нет (не успел определиться после загрузки)
 ; - пишем тому, кто помечен прошлой сессией, чтобы снять его старое зеркало.
-Function PublishKindFlags(Int canScene, Int canErrand)
+Function PublishKindFlags(Int canScene, Int canErrand, Int canTrick)
+    ; PETPLAY-AI (0.21.0): третий флаг - MPN_CanTrick (разовые действия, вид trick)
     StorageUtil.SetIntValue(None, "MPN_CanScene", canScene)
     StorageUtil.SetIntValue(None, "MPN_CanErrand", canErrand)
+    StorageUtil.SetIntValue(None, "MPN_CanTrick", canTrick)
     Actor ow = MPN_State.Owner()
     If !ow
         ow = markedOwner
@@ -1164,6 +1189,7 @@ Function PublishKindFlags(Int canScene, Int canErrand)
     If ow
         StorageUtil.SetIntValue(ow, "MPN_CanScene", canScene)
         StorageUtil.SetIntValue(ow, "MPN_CanErrand", canErrand)
+        StorageUtil.SetIntValue(ow, "MPN_CanTrick", canTrick)
     EndIf
 EndFunction
 
@@ -1178,17 +1204,20 @@ Function TraceSnapshot(String sk)
     ; слоя (зеркало на актере-владельце); нет владельца - нет и действий
     Int canScene = 0
     Int canErrand = 0
+    Int canTrick = 0
     Actor ow = MPN_State.Owner()
     If ow
         canScene = StorageUtil.GetIntValue(ow, "MPN_CanScene", 0)
         canErrand = StorageUtil.GetIntValue(ow, "MPN_CanErrand", 0)
+        canTrick = StorageUtil.GetIntValue(ow, "MPN_CanTrick", 0)
     EndIf
     String line = "rules " + StorageUtil.GetIntValue(None, "MPN_DealShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_DealTotal", 0) \
         + ", scenes " + StorageUtil.GetIntValue(None, "MPN_EventShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_EventTotal", 0) \
         + ", errands " + StorageUtil.GetIntValue(None, "MPN_ErrandShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_ErrandTotal", 0) \
+        + ", tricks " + StorageUtil.GetIntValue(None, "MPN_TrickShown", 0) + "/" + StorageUtil.GetIntValue(None, "MPN_TrickTotal", 0) \
         + "; out of the lists: " + MPN_Blocks.Count("", "blocked", sk) + " blocked (" + MPN_Blocks.BlockedCodes(sk) + "), " \
         + MPN_Blocks.Count("", "hidden", sk) + " not drawn; place class " + StorageUtil.GetIntValue(None, "MPN_LocClass", 0) \
-        + "; actions offered: scene " + canScene + ", errand " + canErrand
+        + "; actions offered: scene " + canScene + ", errand " + canErrand + ", trick " + canTrick
     If line != lastTrace
         lastTrace = line
         Debug.Trace("[Petplay AI] owner sees: " + line)
@@ -1233,7 +1262,8 @@ Function PublishHistory(String sk)
             ; попадает. Ивента нет в текущем каталоге (нет строки статуса -
             ; блок не подтверждён) - запись остаётся: исторический факт, не
             ; предложение. Слова истории - прежние (их читает патч MP):
-            ; "deal" - правило, "event" - сцена, "errand" - поручение. Визит
+            ; "deal" - правило, "event" - сцена, "errand" - поручение, "trick" -
+            ; разовое действие (0.21.0). Визит
             ; к двору записан сценой "Meeting with the Jarl" - с 0.18.0 под
             ; этим же именем он стоит в массиве сцен, особого случая нет.
             Bool skip = False
@@ -1241,6 +1271,8 @@ Function PublishHistory(String sk)
                 skip = MPN_Blocks.StatusBlocked("rule", what, sk)
             ElseIf kind == "event"
                 skip = MPN_Blocks.StatusBlocked("scene", what, sk)
+            ElseIf kind == "trick"
+                skip = MPN_Blocks.StatusBlocked("trick", what, sk)
             Else
                 skip = MPN_Blocks.StatusBlocked("errand", what, sk)
             EndIf
@@ -1252,6 +1284,8 @@ Function PublishHistory(String sk)
                     one = "the '" + what + "' rule"
                 ElseIf kind == "event"
                     one = "the '" + what + "' scene"
+                ElseIf kind == "trick"
+                    one = "the '" + what + "' trick"
                 Else
                     one = "a " + what + " errand"
                 EndIf
@@ -1329,24 +1363,26 @@ EndFunction
 
 ; PETPLAY-AI (0.20.2): «хоть один ивент каждой группы» - настройка ядра
 ; MPN_OnePerGroup (тумблер Core, по умолчанию 1). Группы - виды rule / scene /
-; errand. Каждая группа, в которой есть хоть один доступный ивент, получает
+; errand (PETPLAY-AI (0.21.0): + trick). Каждая группа, в которой есть хоть
+; один доступный ивент, получает
 ; в выборке владельца один из них: если выборка его не взяла - случайная
 ; позиция, чей вид представлен больше одного раза, заменяется на случайный
 ; доступный ивент группы (выборка всегда полная: неполная содержит весь пул).
 ; Лимит выборки меньше числа таких групп (MPN_OfferCount) - правило не
 ; применяется ЦЕЛИКОМ (решение пользователя): выборка остаётся случайной.
 ; Заменили гарантию «хотя бы одна сцена» (0.11.0) - она была всегда включена
-; и в панели не видна. Прилипчивость: вставленный ивет записывается в прошлую
+; и в панели не видна. Прилипчивость: вставленный ивент записывается в прошлую
 ; выборку, поэтому SampleSticky его не перетасовывает.
 String[] Function OnePerGroup(String[] sample, String sk, Int offerN)
-    String[] kinds = Utility.CreateStringArray(3)
+    String[] kinds = Utility.CreateStringArray(4)
     kinds[0] = "rule"
     kinds[1] = "scene"
     kinds[2] = "errand"
+    kinds[3] = "trick"
     ; группы, в которых есть хоть один доступный ивент
     Int able = 0
     Int c = 0
-    While c < 3
+    While c < 4
         If MPN_Blocks.AvailKeys(kinds[c], sk).Length > 0
             able += 1
         EndIf
@@ -1357,7 +1393,7 @@ String[] Function OnePerGroup(String[] sample, String sk, Int offerN)
         Return sample
     EndIf
     c = 0
-    While c < 3
+    While c < 4
         String k = kinds[c]
         String[] av = MPN_Blocks.AvailKeys(k, sk)
         If av.Length > 0 && CountKind(sample, k) == 0
@@ -1594,7 +1630,7 @@ Function CheckOwnerInitiative()
         Return
     EndIf
     ; предложить нечего - не дёргаем (сделки, события или поручения)
-    If StorageUtil.GetStringValue(None, "MPN_DealMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_EventMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_ErrandMenu", "") == ""
+    If StorageUtil.GetStringValue(None, "MPN_DealMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_EventMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_ErrandMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_TrickMenu", "") == ""
         Return
     EndIf
     SendInitiativeNudge(owner)
@@ -1608,6 +1644,9 @@ EndFunction
 ;     Your eyes wander to <pet>. It has been quiet between you two for a while now. If you want something from your pet - a scene, a rule, an errand, or just an order spoken aloud - this is the moment to decide it and say so.
 ;     You catch yourself watching <pet> again. An owner's mind wanders to ideas: something to keep the pet busy, a little scene, a new rule or an errand to run. You are the one who decides here - so decide, and speak.
 ;     <pet> is right there, attentive, waiting on your mood as a good pet should. It is your place to give your pet something to do or think about - whatever fits you right now.
+; PETPLAY-AI (0.20.4): одна фраза на все три текста - «влечение в нашу
+; сторону» (решение пользователя): без неё владелец начинает «что-то», но не
+; обязательно через наш мод. Хвост дословно его.
 Function SendInitiativeNudge(Actor owner)
     StorageUtil.SetFloatValue(None, "MPN_LastOwnerAct", Utility.GetCurrentGameTime())
     String pet = MPN_State.PetName()
@@ -1620,6 +1659,7 @@ Function SendInitiativeNudge(Actor owner)
     Else
         text = "Maybe " + pet + "'s life is too easy? Time to do something to them and watch them struggle."
     EndIf
+    text = text + " Maybe it's time for a ServitudeNet Action?"
     ; Разнообразие решает настройка игрока ("Owner Limits" в MCM): барьер
     ; повторов механический - запрещённое в меню владельца просто не
     ; попадает, поэтому позыв чистый: мысль о желании, без свалки истории.
@@ -1684,19 +1724,26 @@ EndFunction
 
 ; Сама фраза - третьим лицом, как её пишет игрок от руки. Имя ивента - то,
 ; что владелец видит в своих списках.
+; PETPLAY-AI (0.21.1): фраза называет действие мода в скобках - mod знает вид
+; и имя точно, а модель по одной фразе выбирала чужое действие (кейс: на
+; трюке «Solo show» вызвала ServitudeNetScene и получила отказ). Фразы
+; отладочные («Trigger now»), в живой игре их нет.
 String Function TriggerText(String kind, String name, Actor owner, String pet)
     String who = owner.GetDisplayName()
     If kind == "rule"
-        Return who + " decides to set the '" + name + "' rule for " + pet + "."
+        Return who + " decides to set the '" + name + "' rule for " + pet + " (ServitudeNetRule)."
     ElseIf kind == "errand"
-        Return who + " decides to send " + pet + " on the '" + name + "' errand."
+        Return who + " decides to send " + pet + " on the '" + name + "' errand (ServitudeNetErrand)."
+    ElseIf kind == "trick"
+        Return who + " decides to have " + pet + " do the '" + name + "' trick (ServitudeNetTrick)."
     EndIf
-    Return who + " decides to start the '" + name + "' scene with " + pet + "."
+    Return who + " decides to start the '" + name + "' scene with " + pet + " (ServitudeNetScene)."
 EndFunction
 
 ; ===========================================================================
 ; МАРШРУТИЗАТОР (0.18.0): цели YAML-действий, стартующих ивент, -
-; ServitudeNetScene / ServitudeNetRule / ServitudeNetErrand
+; ServitudeNetScene / ServitudeNetRule / ServitudeNetErrand / ServitudeNetTrick
+; (0.21.0)
 ; ===========================================================================
 ; Владелец зовёт ивент по имени; откуда ивент - дело мода, не нейросети: для
 ; неё все ивенты одного вида - "свои". Путь один: найти строку в массиве
@@ -1789,6 +1836,22 @@ Function StartErrand(Actor akSpeaker, String asErrandName)
     EndIf
 EndFunction
 
+; ServitudeNetTrick (PETPLAY-AI (0.21.0)): разовое действие.
+Function StartTrick(Actor akSpeaker, String asTrickName)
+    If !MPN_State.GuardOk(akSpeaker)
+        Return
+    EndIf
+    String row = RouteResolve(akSpeaker, "trick", asTrickName)
+    If row == ""
+        Return
+    EndIf
+    ; [MP PLUGIN SECTION] источник "mp": пока трюки есть только у MP
+    MPN_Actions act = Self as MPN_Actions
+    If act
+        act.DoTrick(akSpeaker, MPN_Blocks.StName(row))
+    EndIf
+EndFunction
+
 ; Почему позыв не приходит прямо сейчас ("" = пора, ждём только доставки).
 ; Зеркалит шлюзы CheckOwnerInitiative В ТОМ ЖЕ ПОРЯДКЕ, но без мутаций.
 ; Меняем шлюзы - меняем и здесь.
@@ -1844,7 +1907,7 @@ String Function WhyNoUrge(Bool fromMenu)
     If !em.isSpouseNearby()
         Return "the owner is too far away"
     EndIf
-    If StorageUtil.GetStringValue(None, "MPN_DealMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_EventMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_ErrandMenu", "") == ""
+    If StorageUtil.GetStringValue(None, "MPN_DealMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_EventMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_ErrandMenu", "") == "" && StorageUtil.GetStringValue(None, "MPN_TrickMenu", "") == ""
         Return "nothing to offer right now"
     EndIf
     Return ""

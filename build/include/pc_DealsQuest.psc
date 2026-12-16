@@ -4493,8 +4493,13 @@ EndFunction
 ; последних N приказов владельца (настройка игрока, список "MPN_Barred"
 ; публикует мост из истории "MPN_Hist" - записи "deal|имя"). Такую сделку
 ; меню не показывает, а ApplyDealAI честно отвергает. N = 0: ничего не barred.
+; PETPLAY-AI (0.21.0): мгновенные сделки - для владельца трюки, и в истории
+; они записаны словом "trick|имя" (MPN_Actions.DoTrick).
 Bool Function MPN_DealBarred(Int id)
 	String want = "deal|" + DealName(id)
+	If DealInstant(id)
+		want = "trick|" + DealName(id)
+	EndIf
 	Int n = StorageUtil.StringListCount(None, "MPN_Barred")
 	Int i = 0
 	While i < n
@@ -4644,6 +4649,10 @@ String Function MPN_DealBlockReason(Int id)
 	; в последних N приказах владельца - в скоупе её нет; если нейросеть
 	; всё же вызвала по памяти - честный отказ
 	If MPN_DealBarred(id)
+		; PETPLAY-AI (0.21.0): мгновенная сделка - трюк, отказ словами трюка
+		If DealInstant(id)
+			Return "repeat|you had this trick not long ago - reach for something else"
+		EndIf
 		Return "repeat|you set this rule not long ago - reach for something else"
 	EndIf
 	Return ""
@@ -4673,12 +4682,15 @@ EndFunction
 ; "x из y" строит мост.
 ; PETPLAY-AI (0.15.0): описание считается у каждой сделки, и у блокнутой -
 ; оно уходит 5-м полем строки каталога (MPN_Blocks.Row) в панель Magelight.
+; PETPLAY-AI (0.21.0): мгновенные сделки (Sex with your spouse, Solo show) в
+; каталог правил не входят - для владельца они не правила, а разовые действия
+; (вид trick, отдельный каталог MPN_TrickCatalog).
 String[] Function MPN_DealCatalog()
 	Setup()
 	String[] rows = Utility.CreateStringArray(0)
 	Int id = 1
 	While id <= NUM_DEALS
-		If id != STRIP_DEAL
+		If id != STRIP_DEAL && !DealInstant(id)
 			String one = MPN_DealOneLiner(id)
 			If one == ""
 				one = MPN_OneLineDeal(OfferText(id))
@@ -4686,6 +4698,30 @@ String[] Function MPN_DealCatalog()
 			String line = DealName(id) + " - " + one
 			rows = Utility.ResizeStringArray(rows, rows.Length + 1)
 			rows[rows.Length - 1] = MPN_Blocks.Row(DealName(id), MPN_DealTags(id), MPN_DealBlockReason(id), line)
+		EndIf
+		id += 1
+	EndWhile
+	Return rows
+EndFunction
+
+; PETPLAY-AI (0.21.0): КАТАЛОГ трюков - мгновенные сделки MP (DealInstant:
+; Sex with your spouse, Solo show). Для владельца это не правила, а разовые
+; действия вида trick: происходят сразу и слота не занимают. Формат строк и
+; причина блока - те же, что у правил (MPN_DealBlockReason: вес MCM, DealUsable,
+; окно повторов); тегов нет. Стартует трюк тот же ApplyDealAI.
+String[] Function MPN_TrickCatalog()
+	Setup()
+	String[] rows = Utility.CreateStringArray(0)
+	Int id = 1
+	While id <= NUM_DEALS
+		If DealInstant(id)
+			String one = MPN_DealOneLiner(id)
+			If one == ""
+				one = MPN_OneLineDeal(OfferText(id))
+			EndIf
+			String line = DealName(id) + " - " + one
+			rows = Utility.ResizeStringArray(rows, rows.Length + 1)
+			rows[rows.Length - 1] = MPN_Blocks.Row(DealName(id), "", MPN_DealBlockReason(id), line)
 		EndIf
 		id += 1
 	EndWhile

@@ -86,6 +86,16 @@ String[] Function MPErrandCatalog() Global
     Return pq.MPN_ErrandCatalog()
 EndFunction
 
+; PETPLAY-AI (0.21.0): каталог трюков MP - разовые действия вида trick
+; (внутри MP это мгновенные сделки: происходят сразу, слота не занимают)
+String[] Function MPTrickCatalog() Global
+    pc_DealsQuest d = Deals()
+    If !d
+        Return Utility.CreateStringArray(0)
+    EndIf
+    Return d.MPN_TrickCatalog()
+EndFunction
+
 ; Ключевое слово ванильных данжей (пещеры, руины, шахты, форты).
 Keyword Function DungeonKW() Global
     Return Game.GetFormFromFile(FormIDDungeonKW(), "Skyrim.esm") as Keyword

@@ -22,8 +22,8 @@
   The mod only records when a cooldown started, so the time left it sends is live and a changed setting applies at once.
   "Trigger now" on a card is a debug aid: the same as typing "<owner> decides to ..." into SkyrimNet's narration box
   by hand. The mod closes the panel and the owner hears it; whether the event starts is still the owner's call.
-  The events of the mod are of three kinds, as the owner knows them: scenes, rules (a restriction for a stretch of
-  time) and errands; each event comes with its kind as a word. A tab is the source of its events (the Petplay plugin,
+  The events of the mod are of four kinds, as the owner knows them: scenes, rules (a restriction for a stretch of
+  time), errands and tricks (a one-off act, over at once); each event comes with its kind as a word. A tab is the source of its events (the Petplay plugin,
   or the core's own events), inside a tab they stand by kind. The core's own "A night on display" is a scene: it
   stands under "Scenes" on the Own Events tab. The visit to the Jarl's court is a scene of the Petplay plugin too
   ("Meeting with the Jarl"): it stands under "Scenes" on that tab.
@@ -260,7 +260,7 @@
   // drawn, r blocked until it clears by itself, x off or failed.
   var ORDER = { g: 0, y: 1, r: 2, x: 3 };
   // Groups inside a tab, by kind; a tab is the source of its events (the core's own tab is "own" in the page, "core" in the records).
-  var GROUPS = { mp: [['rule', 'Rules'], ['scene', 'Scenes'], ['errand', 'Errands']], own: [['scene', 'Scenes']] };
+  var GROUPS = { mp: [['rule', 'Rules'], ['scene', 'Scenes'], ['errand', 'Errands'], ['trick', 'Tricks']], own: [['scene', 'Scenes']] };
   function tabOf(e) { return low(e.src) === 'core' ? 'own' : 'mp'; }
 
   // Papyrus keeps strings without regard to case (the first spelling the game met wins), JS compares strictly:
@@ -408,7 +408,7 @@
     }));
     m.appendChild(numberRow('num-offer', 'The owner sees at most', 'at a time', function () { return c.offer; }, 1, 20,
       function (v) { c.offer = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_OfferCount', value: v }); }));
-    // 0.20.2: each group (rules, scenes, errands) that has an unblocked event gives the owner one of them in the sample.
+    // 0.20.2: each group (rules, scenes, errands, tricks) that has an unblocked event gives the owner one of them in the sample.
     // Not applied when the sample is too small to hold one per group.
     m.appendChild(toggleRow('Show owner at least 1 event from each group if able', !!c.onePerGroup, function (on) {
       c.onePerGroup = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_OnePerGroup', value: on ? 1 : 0 });
@@ -579,6 +579,7 @@
     listSection(m, 'Rules shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
     listSection(m, 'Scenes shown to the owner', v.evShown, v.evTotal, v.events, '');
     listSection(m, 'Errands shown to the owner', v.errShown, v.errTotal, v.errands, '');
+    listSection(m, 'Tricks shown to the owner', v.trickShown, v.trickTotal, v.tricks, '');
     m.appendChild(el('h3', '', 'The rest of the owner\'s picture'));
     m.appendChild(kv('Rules on the pet', v.onPet || 'none'));
     if (v.errand) { m.appendChild(kv('Your pet is on the errand', v.errand)); }
@@ -682,7 +683,8 @@
     var f = a.split(SEP);
     seen = { dealShown: num(f[0]), dealTotal: num(f[1]), deals: f[2] ? f[2].split(SEP2) : [], whyNoDeal: f[3],
       evShown: num(f[4]), evTotal: num(f[5]), events: f[6] ? f[6].split(SEP2) : [], errShown: num(f[7]),
-      errTotal: num(f[8]), errands: f[9] ? f[9].split(SEP2) : [], errand: f[10], lately: f[11], onPet: f[12] };
+      errTotal: num(f[8]), errands: f[9] ? f[9].split(SEP2) : [], errand: f[10], lately: f[11], onPet: f[12],
+      trickShown: num(f[13]), trickTotal: num(f[14]), tricks: f[15] ? f[15].split(SEP2) : [] };
   };
   // The rules on the pet right now: name, status as the mod words it. Several per call.
   window.mpnOnPet = function (arg) {
