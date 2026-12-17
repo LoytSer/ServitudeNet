@@ -41,7 +41,7 @@ In short: Your chosen owner now decides what happens and when not based on rando
 
 |  |  |
 | --- | --- |
-| __Required__ | SKSE · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with so far (https://www.loverslab.com/files/file/52820-mothras-pets-and-owners-follower-survival-devious-enhancement/)· Not the 7.x.x! Also you need everything Mothra's Petplay 5.16.2 needs (You can download the description too, but ofc SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
+| __Required__ | SKSE · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with so far ( https://www.loverslab.com/files/file/52820-mothras-pets-and-owners-follower-survival-devious-enhancement/ )· Not the 7.x.x! Also you need everything Mothra's Petplay 5.16.2 needs (You can download the description too, but ofc SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
 | __For the settings panel__ | Magelight UI 1.3.0 or newer. Very much recommended! Without it the mod runs on its defaults and can only be switched on and off in the MCM |
 | __Optional__ | More Nasty Critters — the errand *Breeding* · Milk Mod Economy — the rule *Lactacid* · powerofthree's Papyrus Extender — to recognise ZaZ bondage furniture (Devious Devices contraptions are reported without it). Without the mod an event needs, the event is simply not shown, and that is normal |
 
