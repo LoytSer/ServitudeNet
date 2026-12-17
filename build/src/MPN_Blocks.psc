@@ -214,6 +214,13 @@ String Function CoreBlock(String kind, String name, String tags) Global
     If kind == "rule" && OnPetRow(name) != ""
         Return "active"
     EndIf
+    ; PETPLAY-AI (0.23.0): мод на паузе (тумблер "Suspend the mod" на Core
+    ; панели) - не начинается ничего из любого источника. Настройки ивентов
+    ; не тронуты: после снятия каждый пересчитывается сам. Выше остались
+    ; выключенное игроком ("switched off by you") и идущее правило
+    If StorageUtil.GetIntValue(None, "MPN_Suspend", 0) == 1
+        Return "suspend"
+    EndIf
     ; PETPLAY-AI (0.19.0): лимит одновременных правил - настройка ядра
     ; (MPN_MaxRules, вкладка Core панели). Считаются все правила пула на
     ; питомце, из любого источника. Мгновенные правила (тег instant) слота
@@ -267,6 +274,9 @@ String Function ReasonText(String code) Global
         Return "already on your pet"
     ElseIf code == "limit"
         Return LimitText()
+    ; PETPLAY-AI (0.23.0): пауза мода
+    ElseIf code == "suspend"
+        Return "the mod is suspended"
     EndIf
     Return "not available"
 EndFunction

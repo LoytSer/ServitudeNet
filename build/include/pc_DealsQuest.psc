@@ -4685,12 +4685,23 @@ EndFunction
 ; PETPLAY-AI (0.21.0): мгновенные сделки (Sex with your spouse, Solo show) в
 ; каталог правил не входят - для владельца они не правила, а разовые действия
 ; (вид trick, отдельный каталог MPN_TrickCatalog).
+; PETPLAY-AI (0.23.2): ЕДИНОЕ ПРАВИЛО - в наш каталог не попадает то, что не
+; предлагает сам MP: сделка, для которой его MissingRequirement непуста
+; (его MCM показывает такую серым нулём или не показывает вовсе: Crawl in town
+; удалена автором, Lactacid без Milk Mod Economy, Nipple clamps - у MP нет
+; списка DD для зажимов). Та же функция стоит в DealUsable - такое правило и нам
+; выдать нельзя. Прежние исключения по одной сделке (0.22.3, 0.23.1) отсюда
+; ушли; новые случаи MP закроет сам (решение пользователя 2026-12-17).
+Bool Function MPN_DealOffered(Int id)
+	Return MissingRequirement(id) == ""
+EndFunction
+
 String[] Function MPN_DealCatalog()
 	Setup()
 	String[] rows = Utility.CreateStringArray(0)
 	Int id = 1
 	While id <= NUM_DEALS
-		If id != STRIP_DEAL && !DealInstant(id)
+		If id != STRIP_DEAL && !DealInstant(id) && MPN_DealOffered(id)
 			String one = MPN_DealOneLiner(id)
 			If one == ""
 				one = MPN_OneLineDeal(OfferText(id))
@@ -4726,6 +4737,372 @@ String[] Function MPN_TrickCatalog()
 		id += 1
 	EndWhile
 	Return rows
+EndFunction
+
+; PETPLAY-AI (0.22.0): КОНТРАКТ НАСТРОЕК. Панель ServitudeNet (вкладка
+; Settings на вкладке MP) правит ТЕ ЖЕ значения, что и MCM MP: свойства этого
+; скрипта, его слотов и pp_config - вторых копий не заводится. Ядру
+; внутренние имена MP не нужны: оно рисует каталог, шлёт id + значение и
+; получает назад строки изменившихся настроек. Побочные эффекты MCM
+; повторяем - взаимное ограничение "минимум не больше максимума" (в MCM после
+; него ForcePageReset).
+; Строка настройки, 10 полей через "|": категория (заголовок на панели), id,
+; тип (toggle / num / choice / head), подпись, значение, минимум, максимум,
+; единица, варианты выбора через "~", условие показа "id=значение" (пусто -
+; показывать всегда). Подписи - дословно из MCM MP. Каталог отдаёт живые
+; значения; у панели они целые (0.22.0 - решение пользователя, слайдеры позже).
+; 0.22.1: добавлены Walkies (у MP часы дробные, 0,5-6 - у нас поле целое 1-6:
+; текущее значение показывается округлённым, ввод пишется целым), Registration
+; и Laws (массивы законов читаются и пишутся после SetupLaws(); "Relieving
+; yourself in public" - строки только при установленном Private Needs).
+; Тип head - подзаголовок внутри категории (заголовки MCM "Laws for a Pet" /
+; "Laws for a Person"): строки без значения, страницу интересует только подпись.
+
+; Порядок настроек на панели
+String[] Function MPN_SettingIds()
+	String[] ids = Utility.CreateStringArray(32)
+	ids[0] = "waitmode"
+	ids[1] = "timescale"
+	ids[2] = "pillories"
+	ids[3] = "lockmin"
+	ids[4] = "lockmax"
+	ids[5] = "reward"
+	ids[6] = "goldmin"
+	ids[7] = "goldmax"
+	ids[8] = "walkmin"
+	ids[9] = "walkmax"
+	ids[10] = "observe"
+	ids[11] = "lawson"
+	ids[12] = "lawheadpet"
+	ids[13] = "petlaw0"
+	ids[14] = "petlaw1"
+	ids[15] = "petlaw2"
+	ids[16] = "petlaw3"
+	ids[17] = "petlaw4"
+	ids[18] = "petlaw5"
+	ids[19] = "petlaw6"
+	ids[20] = "peepet"
+	ids[21] = "lawheadperson"
+	ids[22] = "personlaw0"
+	ids[23] = "personlaw1"
+	ids[24] = "personlaw2"
+	ids[25] = "personlaw3"
+	ids[26] = "personlaw4"
+	ids[27] = "personlaw5"
+	ids[28] = "personlaw6"
+	ids[29] = "peeperson"
+	ids[30] = "lawinterval"
+	ids[31] = "lawwarn"
+	Return ids
+EndFunction
+
+; Вариант wait mode словами ($PP_c_wait0..2 из переводов MP)
+String Function MPN_WaitModeName(Int i)
+	If i == 1
+		Return "Adjust timescale"
+	ElseIf i == 2
+		Return "No fast forward"
+	EndIf
+	Return "Jump forward"
+EndFunction
+
+; Дробные часы MP (0,5-6) для целого поля: ближайшее целое, не меньше 1
+String Function MPN_HoursText(Float h)
+	Float fl = Math.Floor(h + 0.5)
+	Int n = fl as Int
+	Int m = PapyrusUtil.ClampInt(n, 1, 6)
+	Return m as String
+EndFunction
+
+; id закона по индексу: 0..6 - законы питомца, 7..13 - человека
+String Function MPN_LawId(Int c)
+	If c < 7
+		Return "petlaw" + (c as String)
+	EndIf
+	Return "personlaw" + ((c - 7) as String)
+EndFunction
+
+; Индекс закона по id настройки; -1 - это не закон
+Int Function MPN_LawIndex(String id)
+	Int c = 0
+	While c < 14
+		If id == MPN_LawId(c)
+			Return c
+		EndIf
+		c += 1
+	EndWhile
+	Return -1
+EndFunction
+
+; PETPLAY-AI (0.23.0): ПАУЗА МОДА (тумблер "Suspend the mod" на панели). Пока
+; она включена, все законы стоят на "allowed" - награда 0: именно ноль считают
+; разрешением LawTick (b > 0) и досье законов. Прежние значения - в StorageUtil
+; ("MPN_SUSLAW|<id настройки>", флаг MPN_SUSLAW); повторный вызов при
+; включённой паузе (загрузка сейва) копию не затирает. Снятие паузы возвращает
+; значения и сносит ключи. Категория Laws на время паузы не отдаётся каталогом
+; настроек, запись закона в это время ничего не пишет.
+
+; Награда закона по индексу контракта (0..6 - питомец, 7..13 - человек)
+Int Function MPN_LawBounty(Int li)
+	If li < 7
+		Return PetBounty[li]
+	EndIf
+	Return PersonBounty[li - 7]
+EndFunction
+
+Function MPN_LawBountySet(Int li, Int v)
+	If li < 7
+		PetBounty[li] = v
+	Else
+		PersonBounty[li - 7] = v
+	EndIf
+EndFunction
+
+; Все законы - на "allowed", прежние значения - в копию (только первый раз)
+Function MPN_LawsSuspend()
+	Setup()
+	SetupLaws()
+	Bool first = StorageUtil.GetIntValue(None, "MPN_SUSLAW", 0) != 1
+	Int li = 0
+	While li < 14
+		If first
+			StorageUtil.SetIntValue(None, "MPN_SUSLAW|" + MPN_LawId(li), MPN_LawBounty(li))
+		EndIf
+		MPN_LawBountySet(li, 0)
+		li += 1
+	EndWhile
+	If pc_PNO.Installed()
+		If first
+			StorageUtil.SetIntValue(None, "MPN_SUSLAW|peepet", PeeBountyPet)
+			StorageUtil.SetIntValue(None, "MPN_SUSLAW|peeperson", PeeBountyPerson)
+		EndIf
+		PeeBountyPet = 0
+		PeeBountyPerson = 0
+	EndIf
+	StorageUtil.SetIntValue(None, "MPN_SUSLAW", 1)
+EndFunction
+
+; Законы - назад из копии; нет копии (паузы не было) - ничего не делает
+Function MPN_LawsRestore()
+	Setup()
+	SetupLaws()
+	If StorageUtil.GetIntValue(None, "MPN_SUSLAW", 0) != 1
+		Return
+	EndIf
+	Int li = 0
+	While li < 14
+		String k = "MPN_SUSLAW|" + MPN_LawId(li)
+		If StorageUtil.HasIntValue(None, k)
+			MPN_LawBountySet(li, StorageUtil.GetIntValue(None, k, 0))
+			StorageUtil.UnSetIntValue(None, k)
+		EndIf
+		li += 1
+	EndWhile
+	If StorageUtil.HasIntValue(None, "MPN_SUSLAW|peepet")
+		PeeBountyPet = StorageUtil.GetIntValue(None, "MPN_SUSLAW|peepet", 0)
+		StorageUtil.UnSetIntValue(None, "MPN_SUSLAW|peepet")
+	EndIf
+	If StorageUtil.HasIntValue(None, "MPN_SUSLAW|peeperson")
+		PeeBountyPerson = StorageUtil.GetIntValue(None, "MPN_SUSLAW|peeperson", 0)
+		StorageUtil.UnSetIntValue(None, "MPN_SUSLAW|peeperson")
+	EndIf
+	StorageUtil.UnSetIntValue(None, "MPN_SUSLAW")
+EndFunction
+
+String Function MPN_SetRow(String cat, String id, String type, String label, String value, String lo, String hi, String unit, String opts, String cond)
+	Return cat + "|" + id + "|" + type + "|" + label + "|" + value + "|" + lo + "|" + hi + "|" + unit + "|" + opts + "|" + cond
+EndFunction
+
+; Текущая строка настройки по id; "" = объекта настройки нет
+String Function MPN_SetRowById(String id)
+	pp_config c = None
+	If lib
+		c = lib.config
+	EndIf
+	ppc_customEvent08 pe = PillorySlot()
+	ppc_customEvent06 wk = WalkSlot()
+	ppc_customEvent09 jr = JarlSlot()
+	Bool pno = pc_PNO.Installed()
+	Int oh = 0            ; часы у двора - значение MCM показывает через Hrs()
+	Int li = MPN_LawIndex(id)
+	If li >= 0
+		SetupLaws()
+		If li < 7
+			Return MPN_SetRow("Laws", id, "num", CrimeName(li, True), PetBounty[li] as String, "0", "1000", "gold", "", "")
+		EndIf
+		Return MPN_SetRow("Laws", id, "num", CrimeName(li - 7, False), PersonBounty[li - 7] as String, "0", "1000", "gold", "", "")
+	ElseIf id == "waitmode" && c
+		Return MPN_SetRow("Waiting", id, "choice", "Wait mode", c.selectedWaitMode as String, "", "", "", MPN_WaitModeName(0) + "~" + MPN_WaitModeName(1) + "~" + MPN_WaitModeName(2), "")
+	ElseIf id == "timescale" && c
+		Return MPN_SetRow("Waiting", id, "num", "Adjusted timescale", c.waitTimescale as String, "21", "300", "", "", "waitmode=1")
+	ElseIf id == "pillories" && pe
+		Return MPN_SetRow("Time in the pillory", id, "toggle", "Pillories only", (MPN_Blocks.Flag(pe.PilloriesOnly)) as String, "", "", "", "", "")
+	ElseIf id == "lockmin" && pe
+		Return MPN_SetRow("Time in the pillory", id, "num", "Locked in for at least", pe.MinHours as String, "1", "12", "hours", "", "")
+	ElseIf id == "lockmax" && pe
+		Return MPN_SetRow("Time in the pillory", id, "num", "Locked in for at most", pe.MaxHours as String, "1", "12", "hours", "", "")
+	ElseIf id == "reward"
+		Return MPN_SetRow("Reward after an event", id, "toggle", "Reward the pet", (MPN_Blocks.Flag(EventReward)) as String, "", "", "", "", "")
+	ElseIf id == "goldmin"
+		Return MPN_SetRow("Reward after an event", id, "num", "Gold at least", RewardGoldMin as String, "0", "500", "gold", "", "reward=1")
+	ElseIf id == "goldmax"
+		Return MPN_SetRow("Reward after an event", id, "num", "Gold at most", RewardGoldMax as String, "0", "500", "gold", "", "reward=1")
+	ElseIf id == "walkmin" && wk
+		Return MPN_SetRow("Walkies", id, "num", "Walk at least", MPN_HoursText(wk.MinHours), "1", "6", "hours", "", "")
+	ElseIf id == "walkmax" && wk
+		Return MPN_SetRow("Walkies", id, "num", "Walk at most", MPN_HoursText(wk.MaxHours), "1", "6", "hours", "", "")
+	ElseIf id == "observe" && jr
+		oh = jr.Hrs()
+		Return MPN_SetRow("Registration", id, "num", "Time on display at court", oh as String, "1", "12", "hours", "", "")
+	ElseIf id == "lawson"
+		Return MPN_SetRow("Laws", id, "toggle", "Laws enforced by guards", (MPN_Blocks.Flag(LawsOn)) as String, "", "", "", "", "")
+	ElseIf id == "lawheadpet"
+		Return MPN_SetRow("Laws", id, "head", "Laws for a Pet", "", "", "", "", "", "")
+	ElseIf id == "lawheadperson"
+		Return MPN_SetRow("Laws", id, "head", "Laws for a Person", "", "", "", "", "", "")
+	ElseIf id == "peepet" && pno
+		Return MPN_SetRow("Laws", id, "num", "Relieving yourself in public", PeeBountyPet as String, "0", "1000", "gold", "", "")
+	ElseIf id == "peeperson" && pno
+		Return MPN_SetRow("Laws", id, "num", "Relieving yourself in public", PeeBountyPerson as String, "0", "1000", "gold", "", "")
+	ElseIf id == "lawinterval"
+		Return MPN_SetRow("Laws", id, "num", "Guards check every", LawInterval as String, "4", "300", "seconds", "", "")
+	ElseIf id == "lawwarn"
+		Return MPN_SetRow("Laws", id, "toggle", "Warning before the bounty", (MPN_Blocks.Flag(LawWarn)) as String, "", "", "", "", "")
+	EndIf
+	Return ""
+EndFunction
+
+String[] Function MPN_SetAdd(String[] rows, String row)
+	rows = Utility.ResizeStringArray(rows, rows.Length + 1)
+	rows[rows.Length - 1] = row
+	Return rows
+EndFunction
+
+; Каталог настроек панели: по строке на каждую настройку, значения живые.
+String[] Function MPN_SettingsCatalog()
+	Setup()
+	SetupLaws()
+	; PETPLAY-AI (0.23.0): на паузе мода законы не действуют - категорию Laws не отдаём
+	Bool susp = StorageUtil.GetIntValue(None, "MPN_Suspend", 0) == 1
+	String[] rows = Utility.CreateStringArray(0)
+	String[] ids = MPN_SettingIds()
+	Int i = 0
+	While i < ids.Length
+		String r = MPN_SetRowById(ids[i])
+		If susp && StringUtil.Find(r, "Laws|") == 0
+			r = ""
+		EndIf
+		If r != ""
+			rows = MPN_SetAdd(rows, r)
+		EndIf
+		i += 1
+	EndWhile
+	Return rows
+EndFunction
+
+; Записать настройку (то же свойство, что пишет Accept в MCM MP) и вернуть
+; строки изменившихся настроек: саму и вторую половину пары "минимум /
+; максимум", если та подтянулась. Неизвестный id - пусто.
+String[] Function MPN_SetSetting(String id, Float v)
+	Setup()
+	SetupLaws()
+	String[] out = Utility.CreateStringArray(0)
+	pp_config c = None
+	If lib
+		c = lib.config
+	EndIf
+	ppc_customEvent08 pe = PillorySlot()
+	ppc_customEvent06 wk = WalkSlot()
+	ppc_customEvent09 jr = JarlSlot()
+	Bool pno = pc_PNO.Installed()
+	Int n = 0            ; целое значение в пределах поля
+	Int li = MPN_LawIndex(id)
+	; PETPLAY-AI (0.23.0): на паузе мода законы стоят на "allowed" - запись закона ничего не пишет
+	Bool susp = StorageUtil.GetIntValue(None, "MPN_Suspend", 0) == 1
+	If li >= 0 && !susp
+		n = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		If li < 7
+			PetBounty[li] = n
+		Else
+			PersonBounty[li - 7] = n
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "waitmode" && c
+		c.selectedWaitMode = PapyrusUtil.ClampInt(v as Int, 0, 2)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "timescale" && c
+		c.waitTimescale = PapyrusUtil.ClampInt(v as Int, 21, 300)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pillories" && pe
+		pe.PilloriesOnly = v != 0.0
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "lockmin" && pe
+		pe.MinHours = PapyrusUtil.ClampInt(v as Int, 1, 12)
+		If pe.MaxHours < pe.MinHours
+			pe.MaxHours = pe.MinHours
+			out = MPN_SetAdd(out, MPN_SetRowById("lockmax"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "lockmax" && pe
+		pe.MaxHours = PapyrusUtil.ClampInt(v as Int, 1, 12)
+		If pe.MinHours > pe.MaxHours
+			pe.MinHours = pe.MaxHours
+			out = MPN_SetAdd(out, MPN_SetRowById("lockmin"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "reward"
+		EventReward = v != 0.0
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "goldmin"
+		RewardGoldMin = PapyrusUtil.ClampInt(v as Int, 0, 500)
+		If RewardGoldMax < RewardGoldMin
+			RewardGoldMax = RewardGoldMin
+			out = MPN_SetAdd(out, MPN_SetRowById("goldmax"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "goldmax"
+		RewardGoldMax = PapyrusUtil.ClampInt(v as Int, 0, 500)
+		If RewardGoldMin > RewardGoldMax
+			RewardGoldMin = RewardGoldMax
+			out = MPN_SetAdd(out, MPN_SetRowById("goldmin"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "walkmin" && wk
+		n = PapyrusUtil.ClampInt(v as Int, 1, 6)
+		wk.MinHours = n as Float
+		If wk.MaxHours < wk.MinHours
+			wk.MaxHours = wk.MinHours
+			out = MPN_SetAdd(out, MPN_SetRowById("walkmax"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "walkmax" && wk
+		n = PapyrusUtil.ClampInt(v as Int, 1, 6)
+		wk.MaxHours = n as Float
+		If wk.MinHours > wk.MaxHours
+			wk.MinHours = wk.MaxHours
+			out = MPN_SetAdd(out, MPN_SetRowById("walkmin"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "observe" && jr
+		jr.ObserveHours = PapyrusUtil.ClampInt(v as Int, 1, 12)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "lawson"
+		LawsOn = v != 0.0
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "peepet" && pno && !susp
+		PeeBountyPet = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "peeperson" && pno && !susp
+		PeeBountyPerson = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "lawinterval"
+		LawInterval = PapyrusUtil.ClampInt(v as Int, 4, 300)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "lawwarn"
+		LawWarn = v != 0.0
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	EndIf
+	Return out
 EndFunction
 
 ; ===========================================================================

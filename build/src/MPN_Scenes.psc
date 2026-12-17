@@ -136,10 +136,10 @@ Event OnUpdate()
     If mpnPendingScene == ""
         Return
     EndIf
-    If !MPN_State.IsOn()
-        CancelPending()
-        Return
-    EndIf
+	If !MPN_State.IsOn() || MPN_State.IsSuspended()		; 0.23.0: пауза мода - как выключенный AI-режим
+		CancelPending()
+		Return
+	EndIf
     Actor owner = mpnPendingOwner
     If owner && owner.IsInDialogueWithPlayer() && mpnWaitTries < 45
         mpnWaitTries += 1

@@ -17,7 +17,9 @@
   Fonts are the ones Windows ships, so nothing is bundled.
   Ultralight paints no native sliders, checkboxes or selects: a switch is a button, a number is typed into a text
   field (the kind of field the Magelight host itself uses for the search box of its mod list). While a field has
-  the focus the host opens its own on-screen keyboard over the page; the field asks it for the pad of digits.
+  focus the host opens its own on-screen keyboard over the page; the field asks it for the pad of digits.
+  A field that takes 0 says next to its unit what 0 stands for (0.23.3): "0 to disable" where 0 switches the
+  thing off, "0 = no rules" where 0 is the number itself - the player is told before typing it.
   Cooldowns (in game time) are set here: the global one on Core (hours), each event's own one on its card (days).
   The mod only records when a cooldown started, so the time left it sends is live and a changed setting applies at once.
   "Trigger now" on a card is a debug aid: the same as typing "<owner> decides to ..." into SkyrimNet's narration box
@@ -30,6 +32,17 @@
   The limit of rules on the pet at once is the mod's own (set on Core). The rules standing on the pet are listed on
   Core too ("Active rules"), each with the status as the mod words it; a rule that is on the pet says so on its tile
   and its card instead of a reason for being blocked.
+  The owner's bond (0.23.4) stands beside the owner's name on Core: the whole number the owner is told in the
+  prompt, and nothing when there is no owner.
+  The Petplay tab has two sub-tabs of its own, across the top as in a browser (0.22.0): Events - the plugin's events as
+  tiles - and Settings: the plugin's settings that shape how its events play out, in categories that fold up under a
+  header with an arrow (folded until opened), and first of all the mod's own narration switch. A setting edits the very
+  value the plugin's own MCM edits: the page sends the setting's id and the value, the plugin answers with the rows that
+  changed (a minimum can pull a maximum along). The page does not know what a setting is: it draws the rows as they come;
+  a row can also be a sub-heading, the plugin's own header for a group of settings.
+  "Suspend the mod" on Core (0.23.0) puts the whole mod on hold while the switch is on: nothing starts and the owner is
+  told nothing (the events tabs and "What the owner sees" say so, and a card has no "Trigger now"); the plugin's laws are
+  all allowed meanwhile and it does not send its Laws settings - they come back with the switch off.
 -->
 <style>
   :root {
@@ -97,7 +110,42 @@
   button.tool { background: transparent; }
   button.tab { text-align: left; height: 2.7em; padding: 0 14px; background: transparent; border: 1px solid transparent; font-size: 1em; }
   button.tab:hover { border-color: var(--edge); }
+  /* The standing tab is lit like a switch that is on (button.tab comes after button.on and would undo its fill). */
+  button.tab.on { background: var(--accent); border-color: var(--accent); }
   button.back { margin-bottom: 12px; }
+  /* Sub-tabs inside a plugin's tab (Events / Settings), across the top as in a browser: the standing one underlined.
+     Their own class for "standing": the lit fill of button.on is for switches, not for tabs. */
+  .subtabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+  button.subtab {
+    height: 2.5em; padding: 0 16px; background: transparent; border: none;
+    border-bottom: 2px solid transparent; border-radius: 0; color: var(--ink-soft); font-size: 0.95em;
+  }
+  button.subtab:hover { border-bottom-color: var(--edge); color: var(--ink); }
+  button.subtab.sel { color: var(--ink-strong); border-bottom-color: var(--accent); font-weight: 600; }
+  button.subtab.sel:hover { color: var(--ink-strong); border-bottom-color: var(--accent); }
+
+  /* A category of settings: a header button with an arrow, drawn by borders. Folded - the arrow points right and the
+     rows are not drawn; opened - it points down and the rows stand under it. */
+  button.cat {
+    display: flex; align-items: center; width: 100%; text-align: left; height: 2.7em;
+    margin: 0 0 8px; padding: 0 12px; background: var(--bg2); font-size: 0.95em;
+  }
+  .caret {
+    width: 0; height: 0; margin-right: 12px;
+    border-top: 0.3em solid transparent; border-bottom: 0.3em solid transparent; border-left: 0.38em solid var(--accent);
+  }
+  button.cat.open .caret {
+    border: none; border-left: 0.3em solid transparent; border-right: 0.3em solid transparent;
+    border-top: 0.38em solid var(--accent);
+  }
+  /* A choice of several named values: a button for each, the standing one lit. */
+  .opts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  /* A sub-heading inside a category: a group of settings the plugin's MCM names with a header (the laws of a pet and
+     of a person). A plain caption line, lighter than the category header above it. */
+  .subhead {
+    font-size: 0.72em; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--ink-faint); margin: 12px 2px 6px;
+  }
 
   h2 { font-family: var(--serif); font-size: 1.55em; font-weight: 400; margin: 0 0 0.35em; color: var(--ink-strong); }
   h3 {
@@ -142,6 +190,8 @@
   input.num:focus { border-color: var(--accent); background: var(--bg); }
   input.num::placeholder { color: var(--ink-faint); }
   .unit { margin-left: 9px; color: var(--ink-soft); font-size: 0.9em; }
+  /* What 0 stands for in a field that takes 0 (0.23.3): "0 to disable" or "0 = no rules" - not the same thing. */
+  .zero { margin-left: 12px; color: var(--ink-faint); font-size: 0.84em; white-space: nowrap; }
   .btnrow { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 
   .grid { display: flex; flex-wrap: wrap; margin: 0 -6px; }
@@ -255,6 +305,8 @@
   var local = {};
   var stale = false;       // something was changed from the panel: the lists catch up after it closes
   var lastGen = null;
+  var sub = 'events';      // inside the Petplay tab: events | settings (0.22.0); the page lives on, so it is kept
+  var openCats = {};       // the categories of Settings the player opened: { title: true } - folded until then
 
   // Colour classes as the mod sends them (MPN_Blocks.UiClass): g in the owner's lists, y available but not
   // drawn, r blocked until it clears by itself, x off or failed.
@@ -318,7 +370,10 @@
   // the whole list, so the field keeps its place and its focus. The mod's number is the truth of the page: what the
   // field shows while empty is a convenience, never a state the mod waits for.
   // getValue() - the value as the page knows it now; onType(n) - the player typed n (the page shows it); onSend(n) -
-  // tell the mod. Both "input" and "keyup" report a key: one of them is enough, a repeat is not sent twice.
+  // tell the mod; zero - what 0 stands for in this field, drawn to the right of its unit ("0 to disable",
+  // "0 = no rules") and only for a field that takes 0 (0.23.3): a 0 can switch a thing off or be the number
+  // itself, and the player is told before typing it. Both "input" and "keyup" report a key: one of them is
+  // enough, a repeat is not sent twice.
   var typing = null;        // the number field the player is in: { el, shut }
   function shutField(f) {
     if (!typing || typing.el !== f) { return; }
@@ -334,7 +389,7 @@
     }
     return null;
   }
-  function numberRow(id, label, unit, getValue, lo, hi, onType, onSend) {
+  function numberRow(id, label, unit, getValue, lo, hi, onType, onSend, zero) {
     var r = el('div', 'row');
     r.appendChild(el('span', 'lab', label));
     var w = el('div', 'numwrap');
@@ -388,6 +443,7 @@
     f.addEventListener('blur', function () { shutField(f); });
     w.appendChild(f);
     w.appendChild(el('span', 'unit', unit));
+    if (zero && lo <= 0) { w.appendChild(el('span', 'zero', zero)); }
     r.appendChild(w);
     return r;
   }
@@ -398,6 +454,8 @@
     m.appendChild(el('h2', '', 'Core'));
     var info = el('div', 'info');
     info.appendChild(kv('Owner', c.owner));
+    // 0.23.4: the owner's bond - the number the owner is told; there is no bond to show without an owner.
+    if (c.bond) { info.appendChild(kv('Bond', c.bond)); }
     info.appendChild(kv('Here', c.loc));
     info.appendChild(kv("Mothra's Petplay", c.petplay ? 'installed' : 'not installed'));
     m.appendChild(info);
@@ -406,6 +464,14 @@
     m.appendChild(toggleRow('Owner decided by AI', !!c.ai, function (on) {
       c.ai = on ? 1 : 0; stale = on; render(); send({ cmd: 'ai', on: on });
     }));
+    // 0.23.0: the mod on hold while the switch is on - nothing starts, the owner is told nothing. The mod's lists
+    // catch up with it as with any other change made here.
+    if (c.ai) {
+      m.appendChild(toggleRow('Suspend the mod', !!c.suspend, function (on) {
+        c.suspend = on ? 1 : 0; stale = true; render(); send({ cmd: 'suspend', on: on });
+      }));
+      if (c.suspend) { m.appendChild(el('p', 'note faint', 'Nothing starts, the owner is told nothing.')); }
+    }
     m.appendChild(numberRow('num-offer', 'The owner sees at most', 'at a time', function () { return c.offer; }, 1, 20,
       function (v) { c.offer = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_OfferCount', value: v }); }));
     // 0.20.2: each group (rules, scenes, errands, tricks) that has an unblocked event gives the owner one of them in the sample.
@@ -414,9 +480,8 @@
       c.onePerGroup = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_OnePerGroup', value: on ? 1 : 0 });
     }));
     // How often the owner gets an urge to decide something new on his own while nothing else is going on. 0 = he only ever reacts.
-    // (0.20.3: moved here from the section now called "Mothra's Petplay settings".)
     m.appendChild(numberRow('num-initiative', 'Owner initiative: an urge every', 'hours', function () { return c.initiative; }, 0, 24,
-      function (v) { c.initiative = v; }, function (v) { send({ cmd: 'set', key: 'MPN_Initiative', value: v }); }));
+      function (v) { c.initiative = v; }, function (v) { send({ cmd: 'set', key: 'MPN_Initiative', value: v }); }, '0 to disable'));
 
     // The rules on the pet right now, each with the status as the mod words it. Shown while the owner is decided by
     // AI: only then does the mod keep this list current.
@@ -444,19 +509,13 @@
     }));
     // An event the owner made lately is blocked until newer orders push it out of the window (0.20.3: here, in Blocks).
     m.appendChild(numberRow('num-norepeat', "Don't repeat past", 'events', function () { return c.norepeat; }, 0, 10,
-      function (v) { c.norepeat = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_NoRepeat', value: v }); }));
+      function (v) { c.norepeat = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_NoRepeat', value: v }); }, '0 to disable'));
     // How many rules may stand on the pet at once - the mod's own limit (0.19.0), it counts the rules of every source.
     m.appendChild(numberRow('num-maxrules', 'Maximum rules', 'on the pet at once', function () { return c.maxRules; }, 0, 10,
-      function (v) { c.maxRules = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_MaxRules', value: v }); }));
+      function (v) { c.maxRules = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_MaxRules', value: v }); }, '0 = no rules'));
     // After any of the owner's events nothing new can begin for this many game hours. Scenes count from their end.
     m.appendChild(numberRow('num-cdglobal', 'Global cooldown', 'hours', function () { return c.cdGlobal; }, 0, 100,
-      function (v) { c.cdGlobal = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_CDGlobal', value: v }); }));
-
-    // 0.20.3: the section was "Owner initiative" (its hours moved up to "The owner"); what is left belongs to Petplay itself.
-    m.appendChild(el('h3', '', "Mothra's Petplay settings"));
-    m.appendChild(toggleRow("Show the mod's story boxes", !!c.storyBoxes, function (on) {
-      c.storyBoxes = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_StoryBoxes', value: on ? 1 : 0 });
-    }));
+      function (v) { c.cdGlobal = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_CDGlobal', value: v }); }, '0 to disable'));
 
     m.appendChild(el('h3', '', 'View'));
     var br = el('div', 'btnrow');
@@ -475,6 +534,8 @@
       m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
       return;
     }
+    // 0.23.0: the mod is on hold - the tiles below still show the last lists the mod built (it says so above).
+    if (S.core.suspend) { m.appendChild(el('p', 'note', 'The mod is suspended.')); }
     var all = events();
     var shownN = 0;
     GROUPS[which].forEach(function (g) {
@@ -501,6 +562,101 @@
       if (all.length) { log('tab ' + which + ': none of the ' + all.length + ' events belongs here'); }
       m.appendChild(el('p', 'note', 'Nothing here right now.'));
     }
+  }
+
+  // The Petplay tab (0.22.0): its two sub-tabs across the top, then the events or the settings.
+  function renderPlugin(m) {
+    var bar = el('div', 'subtabs');
+    [['events', 'Events'], ['settings', 'Settings']].forEach(function (s) {
+      bar.appendChild(button('subtab' + (sub === s[0] ? ' sel' : ''), s[1], function () {
+        if (sub !== s[0]) { sub = s[0]; render(); }
+      }));
+    });
+    m.appendChild(bar);
+    // Changed from the panel: the mod works the change out once the game runs again, which is after the panel closes.
+    // (The note is about the lists: the Settings have none.)
+    if (stale && S.core.ai && sub !== 'settings') { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
+    if (sub === 'settings') { renderSettings(m); } else { renderEvents(m, 'mp'); }
+  }
+
+  // Settings (0.22.0): categories that fold up under a header with an arrow. The first is the mod's own (the narration
+  // switch); the rest are the plugin's rows as its catalog sent them. The page draws a row and reports "id, value" - it
+  // does not know what the setting is. A row with a condition ("id=value") is drawn only while that setting has the value.
+  function settingById(id) {
+    var l = (S && S.sets) || [];
+    for (var i = 0; i < l.length; i++) {
+      if (l[i].id === id) { return l[i]; }
+    }
+    return null;
+  }
+  function condOk(s) {
+    if (!s.cond) { return true; }
+    var p = s.cond.split('=');
+    var o = settingById(p[0]);
+    return !!o && String(o.value) === p[1];
+  }
+  function catHeader(title, open, onToggle) {
+    var b = button('cat' + (open ? ' open' : ''), '', function () { onToggle(!open); });
+    b.appendChild(el('span', 'caret'));
+    b.appendChild(el('span', '', title));
+    return b;
+  }
+  // A choice of several named values: a button for each, the standing one lit.
+  function choiceRow(label, opts, current, onPick) {
+    var r = el('div', 'row');
+    r.appendChild(el('span', 'lab', label));
+    var g = el('div', 'opts');
+    opts.forEach(function (o, i) {
+      g.appendChild(button(i === current ? 'on' : '', o, function () { if (i !== current) { onPick(i); } }));
+    });
+    r.appendChild(g);
+    return r;
+  }
+  function setRow(s) {
+    // A sub-heading (0.22.1): a group of settings the plugin's MCM names with a header - a plain caption line.
+    if (s.type === 'head') { return el('div', 'subhead', s.label); }
+    var v = num(s.value);
+    if (s.type === 'toggle') {
+      return toggleRow(s.label, v !== 0, function (on) {
+        s.value = on ? 1 : 0; render(); send({ cmd: 'mpset', id: s.id, value: on ? 1 : 0 });
+      });
+    }
+    if (s.type === 'choice') {
+      return choiceRow(s.label, s.opts, v, function (i) {
+        s.value = i; render(); send({ cmd: 'mpset', id: s.id, value: i });
+      });
+    }
+    return numberRow('set-' + s.id, s.label, s.unit, function () { return num(s.value); }, num(s.lo), num(s.hi),
+      function (n) { s.value = n; }, function (n) { send({ cmd: 'mpset', id: s.id, value: n }); });
+  }
+  function renderSettings(m) {
+    var c = S.core;
+    var all = S.sets || [];
+    var cats = [{ title: 'Narration', own: true, rows: [] }];
+    var at = {};
+    for (var i = 0; i < all.length; i++) {
+      if (at[all[i].cat] === undefined) {
+        at[all[i].cat] = cats.length;
+        cats.push({ title: all[i].cat, rows: [] });
+      }
+      cats[at[all[i].cat]].rows.push(all[i]);
+    }
+    cats.forEach(function (k) {
+      var vis = [];
+      k.rows.forEach(function (s) { if (condOk(s)) { vis.push(s); } });
+      if (!k.own && !vis.length) { return; }     // a category everything is hidden in is not drawn
+      var open = !!openCats[k.title];
+      m.appendChild(catHeader(k.title, open, function (on) { openCats[k.title] = on; render(); }));
+      if (!open) { return; }
+      if (k.own) {
+        // The mod's own switch: in AI mode the plugin's boxes stay silent and their text reaches the owner as narration
+        // instead. The mod stores it the other way round (story boxes on = narration off).
+        m.appendChild(toggleRow('Enable skyrimnet narration for MP events when possible', !c.storyBoxes, function (on) {
+          c.storyBoxes = on ? 0 : 1; render(); send({ cmd: 'set', key: 'MPN_StoryBoxes', value: on ? 0 : 1 });
+        }));
+      }
+      vis.forEach(function (s) { m.appendChild(setRow(s)); });
+    });
   }
 
   // One event: description as the prompt has it, where it starts, status, the switch, the event's own cooldown.
@@ -533,7 +689,7 @@
     // How long the event stays blocked after it happened (a scene: after it ended). The time left is in the status line.
     box.appendChild(numberRow('num-cd', 'Cooldown', 'days', function () { return e.cd || 0; }, 0, 30,
       function (v) { setLocal(id, { cd: v }); stale = true; },
-      function (v) { send({ cmd: 'cd', kind: e.k, name: e.n, value: v }); }));
+      function (v) { send({ cmd: 'cd', kind: e.k, name: e.n, value: v }); }, '0 to disable'));
     if (e.c === 'failed') {
       var br = el('div', 'btnrow');
       br.appendChild(button('primary', 'Try again here', function () {
@@ -546,7 +702,8 @@
     }
     // Debug, in AI mode only (with the AI off nobody is sent anything to decide on): ask the owner to start this
     // event here and now. The mod closes the panel and answers nothing - the owner's reaction is the answer.
-    if (S.core.ai) {
+    // Not while the mod is suspended (0.23.0): every event is blocked then and the owner is told nothing.
+    if (S.core.ai && !S.core.suspend) {
       var tr = el('div', 'btnrow');
       tr.appendChild(button('', 'Trigger now', function () { send({ cmd: 'trigger', kind: e.k, name: e.n }); }));
       box.appendChild(tr);
@@ -575,6 +732,8 @@
       m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
       return;
     }
+    // 0.23.0: on hold - the lists below are the last ones the mod built; the owner is not sent them now.
+    if (S.core.suspend) { m.appendChild(el('p', 'note', 'The mod is suspended.')); }
     var v = S.seen || {};
     listSection(m, 'Rules shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
     listSection(m, 'Scenes shown to the owner', v.evShown, v.evTotal, v.events, '');
@@ -607,7 +766,8 @@
       });
       return;
     }
-    document.getElementById('legend').style.display = (screen === 'tab' && tab !== 'core') ? '' : 'none';
+    // The legend explains the tiles: it goes with the events, not with the settings.
+    document.getElementById('legend').style.display = (screen === 'tab' && tab !== 'core' && !(tab === 'mp' && sub === 'settings')) ? '' : 'none';
     ['core', 'mp', 'own'].forEach(function (t) {
       var on = screen === 'tab' && t === tab;
       var b = document.getElementById('tab-' + t);
@@ -615,7 +775,7 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     // The list keeps its scroll place when the mod answers a click; a new screen starts at the top.
-    var key = screen + '|' + tab + '|' + cardId;
+    var key = screen + '|' + tab + '|' + (tab === 'mp' ? sub : '') + '|' + cardId;
     var top = (key === lastKey) ? m.scrollTop : 0;
     lastKey = key;
     // A number field being typed into when the mod's data arrives must not lose its place: the page is drawn again,
@@ -625,10 +785,12 @@
     var keepId = inField ? af.id : '';
     m.textContent = '';
     // Changed from the panel: the mod works the change out once the game runs again, which is after the panel closes.
-    if (stale && S.core.ai) { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
+    // (On the events of the Petplay tab it stands under the sub-tabs, drawn there.)
+    if (stale && S.core.ai && !(screen === 'tab' && tab === 'mp')) { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
     if (screen === 'seen') { renderSeen(m); }
     else if (screen === 'card') { renderCard(m); }
     else if (tab === 'core') { renderCore(m); }
+    else if (tab === 'mp') { renderPlugin(m); }
     else { renderEvents(m, tab); }
     m.scrollTop = top;
     if (keepId) {
@@ -647,7 +809,8 @@
   // Fields are cut by the character with code 1, records and list lines by the one with code 2.
   var SEP = String.fromCharCode(1);
   var SEP2 = String.fromCharCode(2);
-  var core = null, seen = null, onPet = [], rows = [], gotChars = 0, badRows = 0;
+  var core = null, seen = null, onPet = [], rows = [], sets = [], gotChars = 0, badRows = 0;
+  var inPush = false;      // a push of the mod's data runs (mpnBegin ... mpnEnd): the records are collected meanwhile
   var otherCase = null;   // a kind that arrived in a case other than lower - logged to the host log once
   var caseNoted = false;
   function num(v) { return parseInt(v, 10) || 0; }
@@ -656,17 +819,21 @@
   }
 
   window.mpnBegin = function () {
-    core = null; seen = null; onPet = []; rows = []; gotChars = 0; badRows = 0;
+    core = null; seen = null; onPet = []; rows = []; sets = []; gotChars = 0; badRows = 0; inPush = true;
   };
   // AI mode, owner, Petplay installed, where we are, sample budget, repeat window, two block rules,
   // initiative hours, story boxes, failed-scene records, build number (gen), global cooldown hours,
-  // the limit of rules on the pet at once, one event per group (0.20.2).
+  // the limit of rules on the pet at once, one event per group (0.20.2), the mod suspended (0.23.0),
+  // the owner's bond (0.23.4).
   window.mpnCore = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
     core = { ai: num(f[0]), owner: f[1], petplay: num(f[2]), loc: f[3], offer: num(f[4]), norepeat: num(f[5]),
       ruleDungeon: num(f[6]), ruleSense: num(f[7]), initiative: num(f[8]),
-      storyBoxes: num(f[9]), failed: num(f[10]), gen: num(f[11]), cdGlobal: num(f[12]), maxRules: num(f[13]), onePerGroup: num(f[14]) };
+      storyBoxes: num(f[9]), failed: num(f[10]), gen: num(f[11]), cdGlobal: num(f[12]), maxRules: num(f[13]), onePerGroup: num(f[14]),
+      suspend: num(f[15]),
+      // 0.23.4: the owner's bond, a whole number as the owner is told it; "" - no owner, or a record of an older build.
+      bond: f.length > 16 ? text(f[16]) : '' };
     // A newer build already accounts for what the player changed here: the stand-ins are not needed any more.
     if (lastGen === null) {
       lastGen = core.gen;
@@ -718,6 +885,38 @@
         cd: num(f[10]), src: low(f[11]) });
     }
   };
+  // The settings of the plugin (0.22.0), several per call: a row as the plugin's catalog wrote it, its fields cut by
+  // "|" - category, id, type (toggle / num / choice / head), label, value, minimum, maximum, unit, the choices ("~"
+  // between them), the condition it is shown under ("id=value", or nothing). With a push they are collected; on their
+  // own (the answer to a change) a row takes the place of the one with the same id and the page is drawn again.
+  window.mpnSet = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    var recs = a ? a.split(SEP2) : [];
+    var fresh = [];
+    for (var i = 0; i < recs.length; i++) {
+      var f = recs[i].split('|');
+      if (f.length !== 10) {
+        badRows++;
+        if (badRows <= 3) { log('a setting came in ' + f.length + ' fields instead of 10: ' + recs[i].slice(0, 160)); }
+        continue;
+      }
+      fresh.push({ cat: f[0], id: low(f[1]), type: low(f[2]), label: f[3], value: f[4], lo: f[5], hi: f[6], unit: f[7],
+        opts: f[8] ? f[8].split('~') : [], cond: f[9] ? low(f[9]) : '' });
+    }
+    if (inPush || !S) {
+      sets = sets.concat(fresh);
+      return;
+    }
+    fresh.forEach(function (s) {
+      var list = S.sets || (S.sets = []);
+      var at = -1;
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].id === s.id) { at = j; }
+      }
+      if (at < 0) { list.push(s); } else { list[at] = s; }
+    });
+    render();
+  };
   // The mod says how many records it sent.
   window.mpnEnd = function (arg) {
     var expect = num(arg);
@@ -725,12 +924,13 @@
     var kinds = {};
     for (var i = 0; i < rows.length; i++) { kinds[rows[i].k] = (kinds[rows[i].k] || 0) + 1; }
     log('end - rows ' + rows.length + ' of ' + expect + ', bad ' + badRows + ', chars ' + gotChars + ', core ' +
-      (core ? 'yes' : 'no') + ', build ' + (core ? core.gen : '?') + ', kinds ' + JSON.stringify(kinds));
+      (core ? 'yes' : 'no') + ', build ' + (core ? core.gen : '?') + ', sets ' + sets.length + ', kinds ' + JSON.stringify(kinds));
     if (otherCase !== null && !caseNoted) {
       caseNoted = true;
       log('a kind arrived as ' + JSON.stringify(otherCase) + ' - the page lower-cases it');
     }
-    S = core ? { core: core, events: rows, seen: seen || {}, onPet: onPet } : null;
+    inPush = false;
+    S = core ? { core: core, events: rows, seen: seen || {}, onPet: onPet, sets: sets } : null;
     render();
     send({ cmd: 'state', rows: rows.length, expect: expect, bad: badRows, chars: gotChars });
   };
@@ -796,7 +996,10 @@
       if (inField && f.blur) { f.blur(); }
       shutField(f);
       if (inField) { return; }
-      if (screen !== 'tab') { screen = 'tab'; render(); } else { send({ cmd: 'close' }); }
+      // A step back: from a screen to the tab, from the Settings sub-tab to the events, from a tab - close.
+      if (screen !== 'tab') { screen = 'tab'; render(); }
+      else if (tab === 'mp' && sub === 'settings') { sub = 'events'; render(); }
+      else { send({ cmd: 'close' }); }
     }
   });
 

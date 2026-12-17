@@ -45,7 +45,8 @@ Magelight - МЯГКАЯ зависимость (решение пользова
 Теперь - маленькие записи, по несколько штук на вызов Call, без json и без
 экранирования: поля разделены символом с кодом 1, записи и строки списков -
 символом с кодом 2 (в текстах их не бывает).
-  mpnBegin -> mpnCore -> mpnSeen -> mpnRows (записи ивентов) -> mpnEnd
+  mpnBegin -> mpnCore -> mpnSeen -> mpnOnPet (правила на питомце) -> mpnSet
+  (настройки источника, 0.22.0) -> mpnRows (записи ивентов) -> mpnEnd
 При каждом открытии, до данных, - mpnOpen: страница начинает с вкладок.
 Экрана ожидания нет (убран 0.15.3: его текст стоял рядом с панелью и сдвигал
 её с центра): рамка окна видна сразу, содержание приходит с данными; пока
@@ -59,10 +60,18 @@ refresh) - она же лежит на вкладке Core.
 написание, встреченное игрой), а JS сравнивает строго - с строгими
 сравнениями вкладки панели оставались пустыми при 55 полученных записях.
 
+(String asEventName, String strArg, Float numArg, Form akSender).
+
 Страница -> игра: window.mpnCmd(json) -> ModEvent Magelight_JS_mpnCmd
 (strArg = json, numArg = view). Команды: close, off, set, cd, ai, redraw,
-reenable, reenableAll, trigger, refresh (повторить посылку), state - подтверждение
-приёма (только в лог). "cd" (0.16.0) - собственный кулдаун ивента: kind, name,
+reenable, reenableAll, mpset, trigger, suspend, refresh (повторить посылку),
+state - подтверждение приёма (только в лог). "suspend" (0.23.0) - тумблер
+"Suspend the mod" на Core: on; паузу ставит и снимает мост
+(MPN_Bridge.SetSuspend), ответная посылка несёт поле suspend записи Core и
+настройки источника уже без категории Laws. "mpset" (0.22.0) - настройка источника
+со вкладки Settings: id, value; источник (через MPN_State.SetMPSetting) правит
+то же значение, что его собственный MCM, и странице уходят только изменившиеся
+строки (запись mpnSet). "cd" (0.16.0) - собственный кулдаун ивента: kind, name,
 value (игровые дни 0-30, 0 = выкл); глобальный кулдаун - команда "set" с ключом
 MPN_CDGlobal (игровые часы 0-100). Обе настройки меняют статусы - их, как
 прочее, пересчитает тик моста после закрытия панели. С 0.16.1 все числовые
@@ -372,6 +381,14 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
             br.SetAI(on)
             changes = True
         EndIf
+    ElseIf cmd == "suspend"
+        ; PETPLAY-AI (0.23.0): тумблер "Suspend the mod" на Core - пауза мода.
+        ; Статусы пересчитает тик моста после закрытия панели; ответная
+        ; посылка (не typed) несёт новое поле suspend и настройки источника
+        If br && MPN_State.IsOn()
+            br.SetSuspend(on, False)
+            changes = True
+        EndIf
     ElseIf cmd == "redraw"
         If br
             ; только заказ - новую выборку сделает ближайший тик моста
@@ -384,6 +401,21 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
         EndIf
     ElseIf cmd == "reenableAll"
         changes = MPN_Blocks.ClearFailed() > 0
+    ElseIf cmd == "mpset"
+        ; PETPLAY-AI (0.22.0): настройка источника (вкладка Settings на вкладке
+        ; MP): id + значение уходят источнику через фасад, он правит то же
+        ; значение, что его собственный MCM, и присылает строки изменившихся
+        ; настроек - только они и уходят странице (посылать всё состояние из-за
+        ; каждого нажатия клавиши нельзя: поле ввода потеряло бы фокус).
+        String sid = SkyrimNetApi.GetJsonString(asPayload, "id", "")
+        If sid != ""
+            String[] changed = MPN_State.SetMPSetting(sid, SkyrimNetApi.GetJsonFloat(asPayload, "value", 0.0))
+            If changed.Length > 0
+                PushSetRows(changed)
+            EndIf
+            changes = True
+        EndIf
+        typed = True
     ElseIf cmd == "trigger"
         ; PETPLAY-AI (0.16.2): "Trigger now" на карточке - вызвать ивент руками.
         ; Имя сверяется со списком статусов (вызвать можно только ивент из
@@ -543,6 +575,9 @@ Function PushOnce()
     Magelight.Call(uiView, "mpnCore", CoreRecord(sep))
     Magelight.Call(uiView, "mpnSeen", SeenRecord(sep, sep2))
     Magelight.Call(uiView, "mpnOnPet", OnPetRecord(sep, sep2))
+    ; PETPLAY-AI (0.22.0): настройки источника (вкладка Settings) - каталог
+    ; отдаёт сам источник через фасад, ядро только пересылает его строки
+    PushSetRows(MPN_State.MPSettingsCatalog())
     Int n = StorageUtil.StringListCount(None, sk)
     Int sent = 0
     Int inCall = 0
@@ -576,6 +611,39 @@ EndFunction
 ; оставался коротким, и не по одной - чтобы не забивать очередь вызовов хоста.
 Int Function RowsPerCall() Global
     Return 6
+EndFunction
+
+; PETPLAY-AI (0.22.0): строки настроек источника (MPN_State.MPSettingsCatalog)
+; странице записями "mpnSet" - та же партия, что у ивентов. Строка каталога
+; разделена "|" и уходит как есть (в StringUtil нет замены подстроки): страница
+; режет поля по "|", записи - по символу 2. Данные страницы - самого
+; источника, ядро их не читает.
+Function PushSetRows(String[] rows)
+    If uiView <= 0
+        Return
+    EndIf
+    String sep2 = StringUtil.AsChar(2)
+    Int inCall = 0
+    String batch = ""
+    Int i = 0
+    While rows && i < rows.Length
+        If rows[i] != ""
+            If inCall > 0
+                batch += sep2
+            EndIf
+            batch += rows[i]
+            inCall += 1
+            If inCall >= RowsPerCall()
+                Magelight.Call(uiView, "mpnSet", batch)
+                batch = ""
+                inCall = 0
+            EndIf
+        EndIf
+        i += 1
+    EndWhile
+    If inCall > 0
+        Magelight.Call(uiView, "mpnSet", batch)
+    EndIf
 EndFunction
 
 ; Один ивент, 12 полей: kind, имя, состояние, код причины, класс цвета,
@@ -616,7 +684,10 @@ EndFunction
 ; (0-10; 0.19.0). PETPLAY-AI (0.20.1): поля "тихо в данжах" нет;
 ; настройка "MPN_NoDungeonInitiative" больше не читается. PETPLAY-AI (0.20.2):
 ; 15-е поле - "хоть один ивент каждой группы" (MPN_OnePerGroup, тумблер
-; Core; заменил гарантию «хотя бы одна сцена»).
+; Core; заменил гарантию «хотя бы одна сцена»). PETPLAY-AI (0.23.0): 16-е
+; поле - мод на паузе (тумблер "Suspend the mod", MPN_Suspend).
+; PETPLAY-AI (0.23.4): 17-е поле - bond владельца целым
+; (MPN_State.OwnerBondText; "" - владельца нет).
 String Function CoreRecord(String sep)
     String loc = "a town, a home or an ordinary interior"
     Int lc = StorageUtil.GetIntValue(None, "MPN_LocClass", 0)
@@ -630,7 +701,8 @@ String Function CoreRecord(String sep)
         + StorageUtil.GetIntValue(None, "MPN_Rule|dungeon", 1) + sep + StorageUtil.GetIntValue(None, "MPN_Rule|sense", 1) + sep \
         + (StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0) as Int) + sep \
         + StorageUtil.GetIntValue(None, "MPN_StoryBoxes", 0) + sep + StorageUtil.StringListCount(None, "MPN_FailedLog") + sep + MPN_Blocks.Generation() + sep \
-        + MPN_Blocks.CdGlobal() + sep + MPN_Blocks.MaxRules() + sep + StorageUtil.GetIntValue(None, "MPN_OnePerGroup", 1)
+        + MPN_Blocks.CdGlobal() + sep + MPN_Blocks.MaxRules() + sep + StorageUtil.GetIntValue(None, "MPN_OnePerGroup", 1) + sep \
+        + MPN_Blocks.Flag(MPN_State.IsSuspended()) + sep + MPN_State.OwnerBondText()
 EndFunction
 
 ; PETPLAY-AI (0.19.0): правила на питомце - список пула (MPN_Blocks.RulesOn):

@@ -374,7 +374,8 @@ Event OnUpdate()
     If mpnPendingCourt
         pp_eventManager em = MPN_State.Em()
         pc_DealsQuest d = MPN_State.Deals()
-        If !em || !d || !MPN_State.IsOn()
+        ; 0.23.0: на паузе мода отложенный старт снимается, как при выключенном AI-режиме
+        If !em || !d || !MPN_State.IsOn() || MPN_State.IsSuspended()
             mpnPendingCourt = False
             Return
         EndIf
@@ -409,7 +410,7 @@ Event OnUpdate()
     ; --- фаза ожидания: разговор окончен? заводим квест сцены ---
     If mpnPendingEventName != ""
         pp_eventManager em = MPN_State.Em()
-        If !em || !MPN_State.IsOn()
+        If !em || !MPN_State.IsOn() || MPN_State.IsSuspended()      ; 0.23.0: пауза мода - как выключенный AI-режим
             mpnPendingEventName = ""
             mpnPendingEventOwner = None
             Return

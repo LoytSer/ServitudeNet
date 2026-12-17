@@ -973,19 +973,33 @@ EndFunction
 String[] Function MPN_ErrandCatalog()
 	; PETPLAY-AI (0.19.1): Solicitation (тип 4) убран из нашего мода - в
 	; каталоге три поручения (см. MPN_ErrandKindByName)
+	; PETPLAY-AI (0.23.5): Breeding (тип 5) требует More Nasty Critters - без него
+	; поручения нет ни на панели, ни у владельца (в самом MP проверки нет -
+	; сцена просто не стартует). 0.23.2 держал его в трюках - по решению
+	; пользователя 2026-12-17 это снова поручение
+	Int n = 3
+	If !MPN_MncInstalled()
+		n = 2
+	EndIf
 	Int[] kinds = new Int[3]
 	kinds[0] = 1
 	kinds[1] = 2
 	kinds[2] = 5
-	String[] rows = Utility.CreateStringArray(3)
+	String[] rows = Utility.CreateStringArray(n)
 	Int i = 0
-	While i < 3
+	While i < n
 		rows[i] = MPN_ErrandRow(kinds[i])
 		i += 1
 	EndWhile
 	Return rows
 EndFunction
 
+; More Nasty Critters - креатурные анимации SexLab для сцены Breeding.
+; Обычный и light-плагин - как MP проверяет свои ESL-моды (pc_PNO.Installed).
+; PETPLAY-AI (0.23.2)
+Bool Function MPN_MncInstalled()
+	Return Game.GetModByName("MoreNastyCritters.esp") != 255 || Game.GetLightModByName("MoreNastyCritters.esp") != 65535
+EndFunction
 ; ---------------------------------------------------------------------------
 ; Debug page
 ; ---------------------------------------------------------------------------

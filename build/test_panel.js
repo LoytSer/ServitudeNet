@@ -1,7 +1,8 @@
 // The events panel page (magelight/PetplayAIPanel/views/mpn_panel/index.html) on a fake DOM.
 // Run from the project root:  node build/test_panel.js
 // The page's own script is executed as it is; the mod's records are fed through the same functions Magelight
-// calls (mpnBegin / mpnCore / mpnSeen / mpnRows / mpnEnd). Nothing is written: it only prints the checks.
+// calls (mpnBegin / mpnCore / mpnSeen / mpnOnPet / mpnRows / mpnSet / mpnEnd). Nothing is written: it only prints
+// the checks.
 
 var fs = require('fs');
 var path = require('path');
@@ -82,13 +83,20 @@ function pressKey(key, keyCode) {
 // One push of data, as MPN_UI.PushOnce sends it. cdGlobal: the global cooldown in game hours (the 14th core field).
 // maxRules: the limit of rules on the pet at once (3 unless given). onPet: the rules standing on the pet, each [name,
 // status] (the mpnOnPet record). Both ride at the end of the core record (15 fields: 14th maxRules, 15th one-per-group).
-function push(gen, rows, ai, cdGlobal, maxRules, onPet) {
+// story: the 10th core field, the mod's story boxes (0 unless given). sets: the plugin's settings (SETS unless given).
+// suspend: the 16th core field, the mod suspended (0.23.0; 0 unless given).
+// bond: the 17th core field, the owner's bond (0.23.4; '' = no bond unless given).
+function push(gen, rows, ai, cdGlobal, maxRules, onPet, story, sets, suspend, bond) {
   sandbox.mpnBegin();
-  sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4', '0', '0', String(gen),
-    String(cdGlobal === undefined ? 0 : cdGlobal), String(maxRules === undefined ? 3 : maxRules), '1'].join(SEP));
+  sandbox.mpnCore([(ai === 0 ? '0' : '1'), 'Lydia', '1', 'a town, a home or an ordinary interior', '5', '0', '1', '1', '4',
+    String(story === undefined ? 0 : story), '0', String(gen),
+    String(cdGlobal === undefined ? 0 : cdGlobal), String(maxRules === undefined ? 3 : maxRules), '1',
+    String(suspend === undefined ? 0 : suspend), bond === undefined ? '' : String(bond)].join(SEP));
   sandbox.mpnSeen(['3', '3', ['Gag - a', 'Ask - b', 'Bondage - c'].join(SEP2), '', '2', '2', ['Walkies - a', 'A night on display - b'].join(SEP2),
     '1', '1', ['Delivery - a'], '', 'the Gag rule (1 h ago)', 'none', '1', '2', ['Solo show - a'].join(SEP2)].join(SEP));
   sandbox.mpnOnPet((onPet || []).map(function (r) { return r[0] + SEP + r[1]; }).join(SEP2));
+  var all = sets === undefined ? SETS : sets;
+  for (var i = 0; i < all.length; i += 6) { sandbox.mpnSet(all.slice(i, i + 6).join(SEP2)); }   // 6 records per call, as RowsPerCall
   var batch = rows.map(function (r) { return [r.k, r.n, r.s, r.c, r.cl, r.r, r.t, r.d, r.w, r.off, r.cd || '0', r.src].join(SEP); });
   if (batch.length > 3) { sandbox.mpnRows(batch.slice(0, 3).join(SEP2)); }
   if (batch.length > 0) { sandbox.mpnRows(batch.slice(3).join(SEP2)); }
@@ -128,6 +136,44 @@ function copy(rows) {
 function upper(rows) {
   return copy(rows).map(function (r) { r.k = r.k.toUpperCase(); r.cl = r.cl.toUpperCase(); return r; });
 }
+
+// The plugin's settings (0.22.0) as its catalog writes them: 10 fields cut by "|" - category, id, type, label, value,
+// minimum, maximum, unit, the choices ("~" between them), the condition ("id=value"). The values are MP's defaults.
+function setRow(cat, id, type, label, value, lo, hi, unit, opts, cond) {
+  return [cat, id, type, label, value, lo, hi, unit, opts, cond].join('|');
+}
+var SETS = [
+  setRow('Waiting', 'waitmode', 'choice', 'Wait mode', '0', '', '', '', 'Jump forward~Adjust timescale~No fast forward', ''),
+  setRow('Waiting', 'timescale', 'num', 'Adjusted timescale', '60', '21', '300', '', '', 'waitmode=1'),
+  setRow('Time in the pillory', 'pillories', 'toggle', 'Pillories only', '0', '', '', '', '', ''),
+  setRow('Time in the pillory', 'lockmin', 'num', 'Locked in for at least', '2', '1', '12', 'hours', '', ''),
+  setRow('Time in the pillory', 'lockmax', 'num', 'Locked in for at most', '4', '1', '12', 'hours', '', ''),
+  setRow('Reward after an event', 'reward', 'toggle', 'Reward the pet', '1', '', '', '', '', ''),
+  setRow('Reward after an event', 'goldmin', 'num', 'Gold at least', '10', '0', '500', 'gold', '', 'reward=1'),
+  setRow('Reward after an event', 'goldmax', 'num', 'Gold at most', '50', '0', '500', 'gold', '', 'reward=1'),
+  // 0.22.1
+  setRow('Walkies', 'walkmin', 'num', 'Walk at least', '1', '1', '6', 'hours', '', ''),
+  setRow('Walkies', 'walkmax', 'num', 'Walk at most', '2', '1', '6', 'hours', '', ''),
+  setRow('Registration', 'observe', 'num', 'Time on display at court', '4', '1', '12', 'hours', '', ''),
+  setRow('Laws', 'lawson', 'toggle', 'Laws enforced by guards', '1', '', '', '', '', ''),
+  setRow('Laws', 'lawheadpet', 'head', 'Laws for a Pet', '', '', '', '', '', '')
+];
+// The laws (0.22.1): the crime names are the plugin's own (CrimeName), the seventh differs for a pet and for a person.
+['Nudity', 'Sex in public', 'Carrying an equipped weapon', 'Casting magic', 'Shouting', 'Wearing body armor', 'Out of your collar']
+  .forEach(function (n, i) { SETS.push(setRow('Laws', 'petlaw' + i, 'num', n, String([0, 0, 100, 100, 200, 100, 200][i]), '0', '1000', 'gold', '', '')); });
+SETS.push(setRow('Laws', 'peepet', 'num', 'Relieving yourself in public', '0', '0', '1000', 'gold', '', ''));
+SETS.push(setRow('Laws', 'lawheadperson', 'head', 'Laws for a Person', '', '', '', '', '', ''));
+['Nudity', 'Sex in public', 'Carrying an equipped weapon', 'Casting magic', 'Shouting', 'Wearing body armor', 'Wearing a collar']
+  .forEach(function (n, i) { SETS.push(setRow('Laws', 'personlaw' + i, 'num', n, String([50, 100, 0, 0, 0, 0, 0][i]), '0', '1000', 'gold', '', '')); });
+SETS.push(setRow('Laws', 'peeperson', 'num', 'Relieving yourself in public', '40', '0', '1000', 'gold', '', ''));
+SETS.push(setRow('Laws', 'lawinterval', 'num', 'Guards check every', '30', '4', '300', 'seconds', '', ''));
+SETS.push(setRow('Laws', 'lawwarn', 'toggle', 'Warning before the bounty', '1', '', '', '', '', ''));
+// The same catalog without Private Needs: the two "Relieving yourself in public" rows are not published at all.
+var SETS_NO_PNO = SETS.filter(function (r) { return r.indexOf('|peepet|') < 0 && r.indexOf('|peeperson|') < 0; });
+// All categories in the order of the catalog.
+var CATS7 = ['Narration', 'Waiting', 'Time in the pillory', 'Reward after an event', 'Walkies', 'Registration', 'Laws'];
+// The answer of the plugin to a change: only the rows that changed, in one call.
+function answer(rows) { sandbox.mpnSet(rows.join(SEP2)); }
 
 var fails = 0;
 function check(label, got, want) {
@@ -176,10 +222,34 @@ function switchOf(label) {
   var row = findIn(function (x) { return x.className === 'row' && x.children[0].className === 'lab' && x.children[0].textContent === label; });
   return row ? row.children[1] : null;
 }
+// The labels of the setting rows inside one section of a screen, top to bottom (0.23.0).
+function rowsInSection(title) {
+  var out = [], head = '';
+  byId.main.children.forEach(function (x) {
+    if (x.tagName === 'H3') { head = x.textContent; }
+    else if (head === title && x.className === 'row') { out.push(x.children[0].textContent); }
+  });
+  return out;
+}
 // The number field of a row, and the unit standing to its right. Typing into it the way a keyboard does it: the click
 // gives the focus (and empties the field), each key an "input" and a "keyup".
 function numField(label) { var w = switchOf(label); return w && w.className === 'numwrap' ? w.children[0] : null; }
 function unitOf(label) { return switchOf(label).children[1].textContent; }
+// What the field says its 0 means (0.23.3): the faint words to the right of the unit, "" when it says nothing.
+function zeroOf(label) {
+  var w = switchOf(label);
+  return w.children.length > 2 ? w.children[2].textContent : '';
+}
+
+// The lines of the info block on Core, top to bottom and left to right: [label, value] (0.23.4).
+function infoKv() {
+  var out = [];
+  (function walk(x) {
+    if (x.className === 'kv') { out.push([x.children[0].textContent, x.children[1].textContent]); }
+    x.children.forEach(walk);
+  })(byId.main);
+  return out;
+}
 function typeInto(label, v) {
   var f = numField(label);
   f.fire('click');
@@ -213,6 +283,52 @@ function stepButtons() {
     x.children.forEach(walk);
   })(byId.main);
   return out;
+}
+// Settings (0.22.0): the sub-tabs as [title, class]; the category headers drawn, in their order; the class of one.
+function subtabs() { return (findIn(function (x) { return x.className === 'subtabs'; }) || { children: [] }).children.map(function (b) { return [b.textContent, b.className]; }); }
+function cats() { return texts(byId.main, 'cat'); }
+function catClass(title) { var b = buttonByText(title); return b ? b.className : null; }
+// A row with a choice: the names of its buttons and the index of the lit one (null = no such row here).
+function choiceOf(label) {
+  var w = switchOf(label);
+  if (!w || w.className !== 'opts') { return null; }
+  var lit = -1;
+  w.children.forEach(function (b, i) { if (b.className === 'on') { lit = i; } });
+  return { names: w.children.map(function (b) { return b.textContent; }), lit: lit };
+}
+// The rows of a category as the page draws them now: [label, what the control shows].
+function catRows(title) {
+  var out = [], inside = false;
+  byId.main.children.forEach(function (x) {
+    if (x.className.split(' ').indexOf('cat') >= 0) { inside = x.textContent === title; }
+    else if (inside && x.className === 'row') {
+      var w = x.children[1];
+      var lab = x.children[0].textContent;
+      out.push([lab, w.className === 'numwrap' ? w.children[0].value + ' ' + w.children[1].textContent
+        : w.className === 'opts' ? 'choice: ' + choiceOf(lab).names[choiceOf(lab).lit] : w.textContent]);
+    }
+  });
+  return out;
+}
+// Everything a category shows, top to bottom (0.22.1): the label of each row and each caption line.
+function catLines(title) {
+  var out = [], inside = false;
+  byId.main.children.forEach(function (x) {
+    if (x.className.split(' ').indexOf('cat') >= 0) { inside = x.textContent === title; }
+    else if (inside && x.className === 'row') { out.push(x.children[0].textContent); }
+    else if (inside && x.className === 'subhead') { out.push(x.textContent); }
+  });
+  return out;
+}
+// A number field by its id ("set-" + the setting's id): the way to a row whose label another row shares.
+function fieldById(id) { return findIn(function (x) { return x.tagName === 'INPUT' && x.id === id; }); }
+function typeIntoId(id, v) {
+  var f = fieldById(id);
+  f.fire('click');
+  f.value = v;
+  f.fire('input');
+  f.fire('keyup');
+  return f;
 }
 var LISTS = "In the owner's lists";
 var DRAWN = 'Not drawn this time';
@@ -390,12 +506,16 @@ byId['tab-core'].fire('click');
 check('core: every number setting is a field with a unit to its right', numberRows(),
   [['The owner sees at most', '5', 'at a time'], ['Owner initiative: an urge every', '4', 'hours'], ["Don't repeat past", '0', 'events'],
    ['Maximum rules', '3', 'on the pet at once'], ['Global cooldown', '24', 'hours']]);
-// 0.20.3: the owner's urge sits with the owner, the window and the limit among the blocks
-check('core: the sections in their order - the Petplay settings section is named for the mod',
-  heads(), ['The owner', 'Active rules', 'Blocks', "Mothra's Petplay settings", 'View']);
+// 0.22.0: the story boxes switch moved to Settings of the Petplay tab (under its new name); no section of the plugin
+// is left on Core.
+check('core: the sections in their order - none is the plugin\'s any more',
+  heads(), ['The owner', 'Active rules', 'Blocks', 'View']);
 check('core: which section holds each setting',
-  [sectionOfRow('Owner initiative: an urge every'), sectionOfRow("Don't repeat past"), sectionOfRow('Maximum rules'), sectionOfRow("Show the mod's story boxes")],
-  ['The owner', 'Blocks', 'Blocks', "Mothra's Petplay settings"]);
+  [sectionOfRow('Owner initiative: an urge every'), sectionOfRow("Don't repeat past"), sectionOfRow('Maximum rules'), sectionOfRow('Global cooldown')],
+  ['The owner', 'Blocks', 'Blocks', 'Blocks']);
+check('core: the story boxes switch is gone from here, both names of it',
+  [sectionOfRow("Show the mod's story boxes"), sectionOfRow('Enable skyrimnet narration for MP events when possible'),
+    byId.main.textContent.indexOf('story box') >= 0], [null, null, false]);
 check('core: no - or + buttons', stepButtons(), []);
 // 0.20.1: one dungeon toggle, and it blocks every event there
 check('core: one toggle about dungeons, named for what it blocks',
@@ -509,7 +629,7 @@ byId['tab-core'].fire('click');
 check('core: the limit of rules is a number field, with "on the pet at once" to its right',
   [!!numField('Maximum rules'), numField('Maximum rules').value, unitOf('Maximum rules')], [true, '3', 'on the pet at once']);
 check('core: the block "Active rules" stands between the owner\'s settings and the blocks',
-  heads(), ['The owner', 'Active rules', 'Blocks', "Mothra's Petplay settings", 'View']);
+  heads(), ['The owner', 'Active rules', 'Blocks', 'View']);
 check('core: the rules on the pet, each with the status as the mod words it (the page adds nothing)',
   [texts(byId.main, 'on-n'), texts(byId.main, 'on-s')],
   [['Gag', 'Ask', 'Bondage'], ['Active - 5 h left, 2 to drink', "Over - waiting for your owner's word", 'Broken - report to your owner']]);
@@ -538,6 +658,291 @@ check('AI off: the rules on the pet are not shown (only the AI keeps that list c
   [heads().indexOf('Active rules') >= 0, !!numField('Maximum rules')], [false, true]);
 push(34, upper(ROWS), 1, 0, 0, []);
 check('core: the limit 0 is a number like any other', numField('Maximum rules').value, '0');
+
+console.log('11. the Settings sub-tab of the Petplay tab (0.22.0)');
+push(40, upper(ROWS), 1, 24);
+byId['tab-mp'].fire('click');
+check('the Petplay tab opens on its events, with the two sub-tabs across the top: Events standing',
+  [subtabs(), texts(byId.main, 'ev-n')], [[['Events', 'subtab sel'], ['Settings', 'subtab']], ['Gag', 'Ask', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show']]);
+check('the sub-tabs are the first thing on the tab, the legend stands under the events',
+  [byId.main.children[0].className, byId.legend.style.display], ['subtabs', '']);
+byId['tab-core'].fire('click');
+check('Core has no sub-tabs', subtabs(), []);
+byId['tab-own'].fire('click');
+check('Own events has no sub-tabs', subtabs(), []);
+byId['tab-mp'].fire('click');
+buttonByText('Settings').fire('click');
+check('Settings: the standing sub-tab, the legend away (it explains the tiles)',
+  [subtabs(), byId.legend.style.display], [[['Events', 'subtab'], ['Settings', 'subtab sel']], 'none']);
+check('Settings: the categories as headers with an arrow, all folded, no rows drawn',
+  [cats(), cats().map(catClass), byId.main.children.filter(function (x) { return x.className === 'row'; }).length],
+  [CATS7, ['cat', 'cat', 'cat', 'cat', 'cat', 'cat', 'cat'], 0]);
+check('the page log counted the settings of the push', endLog().indexOf(', sets 32,') >= 0, true);
+buttonByText('Narration').fire('click');
+check('a click opens the category: the arrow turns, its rows stand under it',
+  [catClass('Narration'), catRows('Narration')], ['cat open', [['Enable skyrimnet narration for MP events when possible', 'On']]]);
+// The mod's 10th core field is its story boxes (0 = off): in AI mode their text goes to the owner as narration.
+switchOf('Enable skyrimnet narration for MP events when possible').fire('click');
+check('narration off: the mod is told under its story-box key, the other way round (boxes on)',
+  [lastSent('set'), switchOf('Enable skyrimnet narration for MP events when possible').textContent],
+  [{ cmd: 'set', key: 'MPN_StoryBoxes', value: 1 }, 'Off']);
+switchOf('Enable skyrimnet narration for MP events when possible').fire('click');
+check('narration on again', [lastSent('set'), switchOf('Enable skyrimnet narration for MP events when possible').textContent],
+  [{ cmd: 'set', key: 'MPN_StoryBoxes', value: 0 }, 'On']);
+push(41, upper(ROWS), 1, 24, undefined, undefined, 1);
+check('...and the mod\'s value is the truth: boxes on with the mod - the switch reads Off',
+  switchOf('Enable skyrimnet narration for MP events when possible').textContent, 'Off');
+var WAIT = 'Jump forward~Adjust timescale~No fast forward';
+buttonByText('Waiting').fire('click');
+check('Waiting: the wait mode as three buttons, the standing one lit; the timescale stays away outside "Adjust timescale"',
+  [catClass('Waiting'), choiceOf('Wait mode'), !!numField('Adjusted timescale')], ['cat open', { names: ['Jump forward', 'Adjust timescale', 'No fast forward'], lit: 0 }, false]);
+switchOf('Wait mode').children[1].fire('click');
+check('a choice goes to the plugin as "mpset" with the number of the choice', [lastSent('mpset'), choiceOf('Wait mode').lit],
+  [{ cmd: 'mpset', id: 'waitmode', value: 1 }, 1]);
+check('...and the row that waits for that choice is drawn at once, with the plugin\'s value',
+  [numField('Adjusted timescale').value, numField('Adjusted timescale').maxLength, unitOf('Adjusted timescale')], ['60', 3, '']);
+switchOf('Wait mode').children[1].fire('click');
+check('the standing choice is not sent again', sentCount('mpset'), 1);
+answer([setRow('Waiting', 'waitmode', 'choice', 'Wait mode', '1', '', '', '', WAIT, '')]);
+check('the plugin\'s answer takes the place of its row, no bad record logged',
+  [choiceOf('Wait mode'), logs.filter(function (l) { return l.indexOf('a setting came in') >= 0; }).length],
+  [{ names: ['Jump forward', 'Adjust timescale', 'No fast forward'], lit: 1 }, 0]);
+typeInto('Adjusted timescale', '45');
+check('a number typed: to the plugin as "mpset", the field keeps what was typed',
+  [lastSent('mpset'), numField('Adjusted timescale').value], [{ cmd: 'mpset', id: 'timescale', value: 45 }, '45']);
+typeInto('Adjusted timescale', '999');
+check('kept inside 21-300: "999" reads 300', [numField('Adjusted timescale').value, lastSent('mpset').value], ['300', 300]);
+buttonByText('Time in the pillory').fire('click');
+check('Time in the pillory: a switch and two numbers with "hours"', catRows('Time in the pillory'),
+  [['Pillories only', 'Off'], ['Locked in for at least', '2 hours'], ['Locked in for at most', '4 hours']]);
+switchOf('Pillories only').fire('click');
+check('a switch of the plugin: "mpset" 1', [lastSent('mpset'), switchOf('Pillories only').textContent], [{ cmd: 'mpset', id: 'pillories', value: 1 }, 'On']);
+typeInto('Locked in for at least', '6');
+check('...typed above the maximum', [lastSent('mpset'), catRows('Time in the pillory').slice(1)],
+  [{ cmd: 'mpset', id: 'lockmin', value: 6 }, [['Locked in for at least', '6 hours'], ['Locked in for at most', '4 hours']]]);
+answer([setRow('Time in the pillory', 'lockmin', 'num', 'Locked in for at least', '6', '1', '12', 'hours', '', ''),
+        setRow('Time in the pillory', 'lockmax', 'num', 'Locked in for at most', '6', '1', '12', 'hours', '', '')]);
+check('the plugin pulls the maximum along, both fields show it, the one being typed keeps the focus',
+  [catRows('Time in the pillory').slice(1), doc.activeElement && doc.activeElement.id],
+  [[['Locked in for at least', '6 hours'], ['Locked in for at most', '6 hours']], 'set-lockmin']);
+buttonByText('Reward after an event').fire('click');
+check('Reward after an event: the switch, and the two gold numbers while it is on', catRows('Reward after an event'),
+  [['Reward the pet', 'On'], ['Gold at least', '10 gold'], ['Gold at most', '50 gold']]);
+typeInto('Gold at least', '60');
+check('...the minimum typed above the maximum', [lastSent('mpset'), catRows('Reward after an event').slice(1)],
+  [{ cmd: 'mpset', id: 'goldmin', value: 60 }, [['Gold at least', '60 gold'], ['Gold at most', '50 gold']]]);
+answer([setRow('Reward after an event', 'goldmin', 'num', 'Gold at least', '60', '0', '500', 'gold', '', 'reward=1'),
+        setRow('Reward after an event', 'goldmax', 'num', 'Gold at most', '60', '0', '500', 'gold', '', 'reward=1')]);
+check('...the plugin pulls the maximum along', catRows('Reward after an event'),
+  [['Reward the pet', 'On'], ['Gold at least', '60 gold'], ['Gold at most', '60 gold']]);
+switchOf('Reward the pet').fire('click');
+check('the reward switched off: "mpset" 0, and the gold rows are not drawn',
+  [lastSent('mpset'), catRows('Reward after an event')], [{ cmd: 'mpset', id: 'reward', value: 0 }, [['Reward the pet', 'Off']]]);
+answer([setRow('Reward after an event', 'reward', 'toggle', 'Reward the pet', '0', '', '', '', '', '')]);
+check('...the plugin\'s answer changes nothing more', catRows('Reward after an event'), [['Reward the pet', 'Off']]);
+buttonByText('Time in the pillory').fire('click');
+check('a second click folds the category, its rows are gone', [catClass('Time in the pillory'), !!switchOf('Pillories only')], ['cat', false]);
+buttonByText('Events').fire('click');
+check('back on Events: the events, no category', [subtabs(), cats().length, texts(byId.main, 'ev-n').length],
+  [[['Events', 'subtab sel'], ['Settings', 'subtab']], 0, 6]);
+buttonByText('Settings').fire('click');
+var OPEN4 = ['cat open', 'cat open', 'cat', 'cat open', 'cat', 'cat', 'cat'];   // Narration, Waiting, Reward opened by the checks
+check('Settings again: the categories the player opened stay open, the folded one stays folded',
+  [cats().map(catClass), catRows('Reward after an event')], [OPEN4, [['Reward the pet', 'Off']]]);
+var s2 = SETS.slice();
+s2[0] = setRow('Waiting', 'waitmode', 'choice', 'Wait mode', '1', '', '', '', WAIT, '');
+s2[1] = setRow('Waiting', 'timescale', 'num', 'Adjusted timescale', '90', '21', '300', '', '', 'waitmode=1');
+push(42, upper(ROWS), 1, 24, undefined, undefined, 0, s2);
+check('a newer build brings the plugin\'s values; the opened categories stay open',
+  [choiceOf('Wait mode').lit, numField('Adjusted timescale').value, cats().map(catClass)], [1, '90', OPEN4]);
+push(43, upper(ROWS), 0, 24, undefined, undefined, 0, s2);
+check('AI mode off: the settings stay (they are the plugin\'s own values, whatever the owner is told)',
+  [cats().length, catRows('Narration')], [7, [['Enable skyrimnet narration for MP events when possible', 'On']]]);
+var before = cats();
+sandbox.mpnSet('Waiting|waitmode|choice');
+check('a short setting is dropped and logged, the page stands',
+  [cats(), logs[logs.length - 1].indexOf('a setting came in 3 fields instead of 10') >= 0], [before, true]);
+push(44, upper(ROWS), 1, 24, undefined, undefined, 0, [setRow('Waiting', 'timescale', 'num', 'Adjusted timescale', '60', '21', '300', '', '', 'waitmode=1')]);
+check('a category with nothing to show is not drawn at all', cats(), ['Narration']);
+push(45, upper(ROWS), 1, 24, undefined, undefined, 0, []);
+check('no settings from the plugin: the narration switch alone', [cats(), catRows('Narration')],
+  [['Narration'], [['Enable skyrimnet narration for MP events when possible', 'On']]]);
+push(46, upper(ROWS), 1, 24);
+var closes = sentCount('close');
+pressKey('Escape', 27);
+check('Escape on Settings steps back to the events, the panel stays open', [subtabs(), sentCount('close') - closes],
+  [[['Events', 'subtab sel'], ['Settings', 'subtab']], 0]);
+buttonByText('Settings').fire('click');
+typeInto('Gold at least', '20');
+pressKey('Escape', 27);
+check('Escape in a settings field only leaves the field', [subtabs(), sentCount('close') - closes, !!numField('Gold at least')],
+  [[['Events', 'subtab'], ['Settings', 'subtab sel']], 0, true]);
+pressKey('Escape', 27);
+check('a second Escape steps back to the events', subtabs(), [['Events', 'subtab sel'], ['Settings', 'subtab']]);
+pressKey('Escape', 27);
+check('then Escape asks the mod to close', lastSent('close'), { cmd: 'close' });
+check('no - or + buttons on the Settings either', stepButtons(), []);
+push(47, upper(ROWS), 1, 24);
+byId['tab-mp'].fire('click');
+tile('Gag').fire('click');
+switchOf('Enabled').fire('click');
+buttonByText('Back').fire('click');
+check('the note about the lists catching up stands under the sub-tabs, not above them',
+  [byId.main.children[0].className, byId.main.children[1].className], ['subtabs', 'note stale']);
+buttonByText('Settings').fire('click');
+check('on Settings the note is not shown: nothing here waits for the lists', texts(byId.main, 'stale'), []);
+
+console.log('12. the categories Walkies, Registration, Laws (0.22.1)');
+push(50, upper(ROWS), 1, 24);
+check('seven categories now, in the order of the catalog', cats(), CATS7);
+buttonByText('Walkies').fire('click');
+check('Walkies: whole hours 1-6 (the plugin keeps halves; the field shows the nearest whole number)', catRows('Walkies'),
+  [['Walk at least', '1 hours'], ['Walk at most', '2 hours']]);
+typeInto('Walk at least', '3');
+check('...typed: "mpset", the minimum above the maximum', [lastSent('mpset'), catRows('Walkies')],
+  [{ cmd: 'mpset', id: 'walkmin', value: 3 }, [['Walk at least', '3 hours'], ['Walk at most', '2 hours']]]);
+answer([setRow('Walkies', 'walkmin', 'num', 'Walk at least', '3', '1', '6', 'hours', '', ''),
+        setRow('Walkies', 'walkmax', 'num', 'Walk at most', '3', '1', '6', 'hours', '', '')]);
+check('...the plugin pulls the maximum along', catRows('Walkies'), [['Walk at least', '3 hours'], ['Walk at most', '3 hours']]);
+typeInto('Walk at most', '9');
+check('kept inside 1-6: "9" reads 6', [numField('Walk at most').value, lastSent('mpset').value], ['6', 6]);
+buttonByText('Registration').fire('click');
+check('Registration: the time on display at court, 1-12 hours', catRows('Registration'), [['Time on display at court', '4 hours']]);
+typeInto('Time on display at court', '8');
+check('...typed: "mpset"', [lastSent('mpset'), numField('Time on display at court').value], [{ cmd: 'mpset', id: 'observe', value: 8 }, '8']);
+buttonByText('Laws').fire('click');
+check('Laws, top to bottom: the switch, the pet\'s laws under the plugin\'s own caption, the person\'s under theirs, the guards',
+  catLines('Laws'),
+  ['Laws enforced by guards', 'Laws for a Pet', 'Nudity', 'Sex in public', 'Carrying an equipped weapon', 'Casting magic', 'Shouting', 'Wearing body armor',
+    'Out of your collar', 'Relieving yourself in public', 'Laws for a Person', 'Nudity', 'Sex in public', 'Carrying an equipped weapon', 'Casting magic',
+    'Shouting', 'Wearing body armor', 'Wearing a collar', 'Relieving yourself in public', 'Guards check every', 'Warning before the bounty']);
+check('...with their bounties and units', catRows('Laws').slice(1, 4).concat(catRows('Laws').slice(-3)),
+  [['Nudity', '0 gold'], ['Sex in public', '0 gold'], ['Carrying an equipped weapon', '100 gold'], ['Relieving yourself in public', '40 gold'],
+    ['Guards check every', '30 seconds'], ['Warning before the bounty', 'On']]);
+var sh = findIn(function (x) { return x.className === 'subhead'; });
+check('a caption is a plain line: no button, no field; the page styles it',
+  [sh.tagName, sh.textContent, sh.children.length, html.indexOf('.subhead {') >= 0], ['DIV', 'Laws for a Pet', 0, true]);
+typeIntoId('set-petlaw2', '150');
+check('a law of the pet typed: "mpset" by the law\'s id', [lastSent('mpset'), numField('Carrying an equipped weapon').value],
+  [{ cmd: 'mpset', id: 'petlaw2', value: 150 }, '150']);
+answer([setRow('Laws', 'petlaw2', 'num', 'Carrying an equipped weapon', '150', '0', '1000', 'gold', '', '')]);
+typeIntoId('set-personlaw2', '250');
+check('the law of the person with the same name is another setting: both values stand', [lastSent('mpset'), fieldById('set-personlaw2').value, fieldById('set-petlaw2').value],
+  [{ cmd: 'mpset', id: 'personlaw2', value: 250 }, '250', '150']);
+typeIntoId('set-petlaw4', '5000');
+check('a bounty is kept inside 0-1000: "5000" reads 1000', [fieldById('set-petlaw4').value, lastSent('mpset')], ['1000', { cmd: 'mpset', id: 'petlaw4', value: 1000 }]);
+typeIntoId('set-lawinterval', '2');
+check('Guards check every: kept inside 4-300 seconds', [fieldById('set-lawinterval').value, lastSent('mpset')], ['4', { cmd: 'mpset', id: 'lawinterval', value: 4 }]);
+switchOf('Laws enforced by guards').fire('click');
+check('the laws switched off: "mpset" 0', [lastSent('mpset'), switchOf('Laws enforced by guards').textContent], [{ cmd: 'mpset', id: 'lawson', value: 0 }, 'Off']);
+switchOf('Warning before the bounty').fire('click');
+check('...the warning too', [lastSent('mpset'), switchOf('Warning before the bounty').textContent], [{ cmd: 'mpset', id: 'lawwarn', value: 0 }, 'Off']);
+answer([setRow('Laws', 'lawwarn', 'toggle', 'Warning before the bounty', '0', '', '', '', '', ''),
+        setRow('Laws', 'lawson', 'toggle', 'Laws enforced by guards', '0', '', '', '', '', '')]);
+check('...the plugin\'s answer changes nothing more', [switchOf('Warning before the bounty').textContent, switchOf('Laws enforced by guards').textContent], ['Off', 'Off']);
+push(51, upper(ROWS), 1, 24, undefined, undefined, 0, SETS_NO_PNO);
+check('without Private Needs the plugin publishes no "Relieving yourself in public" rows; the opened category stays open',
+  [catLines('Laws').filter(function (l) { return l === 'Relieving yourself in public'; }).length, endLog().indexOf(', sets 30,') >= 0, catClass('Laws')], [0, true, 'cat open']);
+check('no - or + buttons', stepButtons(), []);
+
+console.log('13. "Suspend the mod" (0.23.0)');
+// With the switch on, the lists of a new build block everything that is not switched off, failed or on the pet with
+// the code "suspend" (MPN_Blocks.CoreBlock), and the plugin sends its settings without the Laws rows. The page draws
+// what comes; the switch and the line under it change at once, as everywhere in the panel.
+function suspended(rows) {
+  return copy(rows).map(function (r) { r.s = 'blocked'; r.c = 'suspend'; r.cl = 'r'; r.r = 'the mod is suspended'; r.t = 'the mod is suspended'; return r; });
+}
+var SETS_SUSPENDED = SETS.filter(function (r) { return r.indexOf('Laws|') !== 0; });
+var HELD = 'Nothing starts, the owner is told nothing.';
+var HELD_TAB = 'The mod is suspended.';
+var HELD_TILE = 'The mod is suspended';
+push(60, upper(ROWS), 1, 24);
+byId['tab-core'].fire('click');
+check('core: the switch stands in "The owner", right under "Owner decided by AI", off, and says nothing more',
+  [sectionOfRow('Suspend the mod'), rowsInSection('The owner'), switchOf('Suspend the mod').textContent, texts(byId.main, 'note')],
+  ['The owner', ['Owner decided by AI', 'Suspend the mod', 'The owner sees at most', 'Show owner at least 1 event from each group if able',
+    'Owner initiative: an urge every'], 'Off', []]);
+switchOf('Suspend the mod').fire('click');
+check('switched on: "suspend" with on; the switch and the line under it change at once, the lists are marked to catch up',
+  [lastSent('suspend'), switchOf('Suspend the mod').textContent, texts(byId.main, 'note')], [{ cmd: 'suspend', on: true }, 'On', [STALE, HELD]]);
+push(60, upper(ROWS), 1, 24, undefined, undefined, 0, SETS_SUSPENDED, 1);   // the mod's answer to the command
+check("the mod's answer: on from its data; the lists shown are the old ones yet, so the note stays",
+  [switchOf('Suspend the mod').textContent, texts(byId.main, 'note')], ['On', [STALE, HELD]]);
+byId['tab-mp'].fire('click');
+check('Settings: the plugin sends no Laws while the mod is suspended - the category is gone, the other five stand; no note here',
+  [cats(), endLog().indexOf(', sets ' + SETS_SUSPENDED.length + ',') >= 0, texts(byId.main, 'note')], [CATS7.slice(0, 6), true, []]);
+buttonByText('Events').fire('click');
+check('Petplay tab, Events: the line on top of the tiles, under the note about the lists',
+  [byId.main.children[1].className, byId.main.children[2].textContent], ['note stale', HELD_TAB]);
+push(61, upper(suspended(ROWS)), 1, 24, undefined, undefined, 0, SETS_SUSPENDED, 1);   // the lists after the mod's tick
+check('a newer build: the note about the lists is gone; every tile is blocked by the suspend itself, what was blocked by its place before too',
+  [texts(byId.main, 'note'), texts(byId.main, 'ev-n'), texts(byId.main, 'ev-s')],
+  [[HELD_TAB], ['Ask', 'Gag', 'Meeting with the Jarl', 'Walkies', 'Delivery', 'Solo show'],
+    [HELD_TILE, HELD_TILE, HELD_TILE, HELD_TILE, HELD_TILE, HELD_TILE]]);
+check('...in the colour of a block that clears by itself', tile('Gag').className, 'ev r');
+tile('Gag').fire('click');
+check('card: no "Trigger now" while the mod is suspended; the switch and the cooldown of the event stay (the player\'s settings)',
+  [!!buttonByText('Trigger now'), !!switchOf('Enabled'), !!numField('Cooldown')], [false, true, true]);
+buttonByText('Back').fire('click');
+byId['tab-own'].fire('click');
+check("Own Events: the line, and the tile of the core's own scene says why it is blocked",
+  [texts(byId.main, 'note'), tile('A night on display').children[1].textContent], [[HELD_TAB], HELD_TILE]);
+byId['tab-core'].fire('click');
+buttonByText('What the owner sees').fire('click');
+check('"What the owner sees": the line on top, the lists of the last build below',
+  [texts(byId.main, 'note'), heads().slice(0, 2)], [[HELD_TAB], ['Rules shown to the owner', 'Scenes shown to the owner']]);
+buttonByText('Back').fire('click');
+switchOf('Suspend the mod').fire('click');
+check('switched off: "suspend" with off; the switch changes at once and the line is gone',
+  [lastSent('suspend'), switchOf('Suspend the mod').textContent, texts(byId.main, 'note')], [{ cmd: 'suspend', on: false }, 'Off', [STALE]]);
+push(62, upper(ROWS), 1, 24);
+byId['tab-mp'].fire('click');
+check("Petplay tab, Events: the line is gone and the tiles show the mod's lists again",
+  [texts(byId.main, 'note'), texts(byId.main, 'ev-s').slice(0, 2)], [[], [LISTS, DRAWN]]);
+buttonByText('Settings').fire('click');
+check("Settings: the plugin's settings come whole again - seven categories, the laws with their bounties",
+  [cats(), endLog().indexOf(', sets ' + SETS.length + ',') >= 0, catRows('Laws').slice(1, 3)], [CATS7, true, [['Nudity', '0 gold'], ['Sex in public', '0 gold']]]);
+buttonByText('Events').fire('click');
+tile('Gag').fire('click');
+check('"Trigger now" is back on the card', !!buttonByText('Trigger now'), true);
+buttonByText('Back').fire('click');
+byId['tab-core'].fire('click');
+push(63, upper(ROWS), 0);
+check("AI off: no suspend switch - it lives inside the owner's AI settings",
+  [!!switchOf('Suspend the mod'), !!switchOf('Owner decided by AI')], [false, true]);
+
+console.log('14. what 0 means in a field that takes it (0.23.3)');
+push(70, upper(ROWS), 1, 24);
+byId['tab-core'].fire('click');
+check('core: where 0 switches the thing off the field says "0 to disable"; the rules limit, where 0 is the number itself, says "0 = no rules"',
+  [zeroOf('Owner initiative: an urge every'), zeroOf("Don't repeat past"), zeroOf('Maximum rules'), zeroOf('Global cooldown')],
+  ['0 to disable', '0 to disable', '0 = no rules', '0 to disable']);
+check('core: the field that cannot take 0 says nothing about it', zeroOf('The owner sees at most'), '');
+check('core: the words stand after the unit and the field itself is as before',
+  numberRows(),
+  [['The owner sees at most', '5', 'at a time'], ['Owner initiative: an urge every', '4', 'hours'], ["Don't repeat past", '0', 'events'],
+   ['Maximum rules', '3', 'on the pet at once'], ['Global cooldown', '24', 'hours']]);
+typeInto('Global cooldown', '0');
+check('core: 0 is typed like any other number and goes to the mod as 0',
+  [numField('Global cooldown').value, lastSent('set'), zeroOf('Global cooldown')],
+  ['0', { cmd: 'set', key: 'MPN_CDGlobal', value: 0 }, '0 to disable']);
+check('the page styles the words about 0', html.indexOf('.zero {') >= 0, true);
+byId['tab-mp'].fire('click');
+buttonByText('Events').fire('click');
+tile('Ask').fire('click');
+check("card: the event's own cooldown takes 0 too and says so", [zeroOf('Cooldown'), unitOf('Cooldown')], ['0 to disable', 'days']);
+check('card: nothing else on the page speaks about 0', texts(byId.main, 'zero'), ['0 to disable']);
+
+console.log('15. the owner\'s bond beside the owner (0.23.4)');
+push(80, upper(ROWS), 1, 24, undefined, undefined, undefined, undefined, undefined, 52);
+byId['tab-core'].fire('click');
+check('core: the bond stands right after the owner, as the number the owner is told',
+  infoKv(), [['Owner', 'Lydia'], ['Bond', '52'], ['Here', 'a town, a home or an ordinary interior'], ["Mothra's Petplay", 'installed']]);
+push(81, upper(ROWS), 1, 24, undefined, undefined, undefined, undefined, undefined, -25);
+check('core: a bond below zero is shown as it is', infoKv()[1], ['Bond', '-25']);
+push(82, upper(ROWS), 1, 24);
+check('core: no bond in the record - no bond on the page, and no empty line either', infoKv(),
+  [['Owner', 'Lydia'], ['Here', 'a town, a home or an ordinary interior'], ["Mothra's Petplay", 'installed']]);
 
 console.log('\nRESULT: ' + (fails === 0 ? 'all passed' : fails + ' FAILED'));
 process.exit(fails === 0 ? 0 : 1);

@@ -2,36 +2,8 @@
 {% if actorUUID != player.UUID %}
 {% set isOwner = papyrus_util("GetIntValue", actorUUID, "MPN_IsOwner", 0) %}
 {% if isOwner == 1 %}
-{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}
-{% if aiOn == 1 %}
-{#
-  Mothra's Petplay AI: словарь и механика действий ServitudeNet*. Персона - 0345,
-  состояние и витрины - 0350. Без меты про моды: только "что есть что, как
-  вызывать, что происходит". Словарь (согласован с пользователем):
-  action - любое механическое действие владельца; rule (до 0.17.0 - deal) -
-  постоянный приказ на срок; errand - маленькое задание; scene -
-  продолжительный сценарий. Ивенты мода делятся на scenes, rules и errands
-  (решение пользователя 2026-12-13). С 0.18.0 у каждого вида одно действие
-  (ServitudeNetScene / ServitudeNetRule / ServitudeNetErrand): владелец зовёт
-  ивент по имени, откуда он - плагин MP, ядро или визит к двору - нейросеть
-  не знает и не выбирает. "Reach for X when..." - приглашения, не блокирующие правила
-  (явное требование пользователя: никакая штука не должна быть заперта за
-  условиями). Коротких/длинных сцен механически нет (shortEvent=True у всех
-  сцен, False только у исключённого Ярла) - не упоминаем.
-  Двор (0.18.0, решение пользователя): инструкции о визите к Ярлу в промпте
-  нет - «мне не очень нравится»; вернуть и переписать, когда сделаем
-  отдельную настройку для включения механик двора. Сама сцена «Meeting with
-  the Jarl» остаётся строкой списка сцен. Показанный черновик инструкции
-  закомментирован здесь же:
-  - The visit to the Jarl's court is a scene of yours, 'Meeting with the Jarl' (ServitudeNetScene) - it stands in your scene list while there is a matter for it. Call it in the very reply where you tell {{ player.name }} you are both going to the court now - you set off as your talk ends. Only inside a hold capital. The court's registration fee of three thousand gold is ceremony, not a barrier: the register is completed whatever your purse says - a pet whose fee falls short is simply made to work the difference off for the court.
-  Нарушения правил (0.20.0, решение пользователя): вердикта владельца нет -
-  действие ServitudeNetBreakRule убрано. Нарушение правило не прекращает:
-  владелец узнаёт о нём и сам решает - слово или ServitudeNetPunishPet.
-  Трюки (0.21.0, решение пользователя): четвёртый вид ивентов - trick, разовое
-  действие, которое происходит сразу и много времени не занимает (в MP это
-  были две «мгновенные» сделки). Действие ServitudeNetTrick, тексты действия
-  и строка промпта утверждены им.
-#}
+{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}{% set susOn = papyrus_util("GetIntValue", "none", "MPN_Suspend", 0) %}
+{% if aiOn == 1 and susOn != 1 %}
 - You are {{ player.name }}'s owner. Scenes, rules, errands, tricks, punishments and rewards happen only when you decide they do, through your actions.
 - When you start an action, make sure to announce it to {{ player.name }}. Each time you use one, that same reply tells {{ player.name }} what you just decided - the terms, the reason, the plan.
 - Your actions, and what each is for:

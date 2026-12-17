@@ -22,6 +22,12 @@ eligibilityRules:
         arguments: ["GetIntValue", "currentActor", "MPN_IsOwner", 0]
         comparisonOperator: "=="
         expectedValue: 1
+      # MPN_Suspend: 1 while the mod is suspended (the "Suspend the mod" switch of the panel) - the owner is offered nothing.
+      # Mirrored on the owner actor by MPN_Bridge.MirrorSuspend; no key = 0 = not suspended.
+      - decoratorName: papyrus_util
+        arguments: ["GetIntValue", "currentActor", "MPN_Suspend", 0]
+        comparisonOperator: "=="
+        expectedValue: 0
       - decoratorName: is_in_combat
         arguments: ["currentActor"]
         comparisonOperator: "=="

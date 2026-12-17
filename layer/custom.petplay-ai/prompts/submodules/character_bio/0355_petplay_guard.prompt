@@ -2,8 +2,8 @@
 {% if actorUUID != player.UUID %}
 {% set isGuard = papyrus_util("GetIntValue", actorUUID, "MPN_IsGuard", 0) %}
 {% if isGuard == 1 %}
-{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}
-{% if aiOn == 1 %}
+{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}{% set susOn = papyrus_util("GetIntValue", "none", "MPN_Suspend", 0) %}
+{% if aiOn == 1 and susOn != 1 %}
 {#
   Mothra's Petplay AI: laws of the hold for city guards. The dossier is
   published by MPN_Bridge every 10 seconds (MPN_LawsText, current hold only:

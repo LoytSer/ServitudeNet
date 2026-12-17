@@ -4,13 +4,20 @@ Scriptname MPN_Bridge extends Quest
 В AI-режиме мост:
 - отключает случайную активность Petplay (шансы событий и сделок, разговоры о
   весе/возбуждении), запоминая прежние настройки;
+- ставит все веса ивентов Petplay на 1 (0.22.2): вес не влияет на выбор
+  владельца, но вес 0 в MCM Petplay блокировал бы ивент для него; прежние
+  значения не запоминаются;
 - получает от патченного Petplay события ModEvent (MPN_Offense, MPN_DealPhase,
   MPN_PlayerAsk) и передаёт их нейросети (RegisterEvent + DirectNarration);
 - каждые 10 секунд публикует снапшот состояния в StorageUtil (ключи MPN_*),
   откуда их читают промпт-подмодули через papyrus_util.
 
 Решения (какая сделка, наказывать ли, прощать ли) принимает LLM через
-действия из слоя custom.petplay-ai (см. MPN_Actions).}
+действия из слоя custom.petplay-ai (см. MPN_Actions).
+
+Пауза мода (0.23.0, тумблер "Suspend the mod" на Core панели; SetSuspend
+ниже): пока включена, не начинается ни один ивент, владелец не получает
+ничего, все законы Petplay стоят на "allowed"; идущее доходит само.}
 
 Actor Property PlayerRef Auto
 
@@ -206,7 +213,8 @@ Bool Function SetAI(Bool on)
     Return aiActive
 EndFunction
 
-; Применить AI-режим: сохранить и обнулить случайные шансы Petplay.
+; Применить AI-режим: сохранить и обнулить случайные шансы Petplay, все веса
+; его ивентов поставить на 1.
 ; SaveChances сама не затирает уже сохранённые значения (флаг MPN_ChancesSaved).
 Function ActivateAIMode(Bool reassert)
     pc_DealsQuest d = MPN_State.Deals()
@@ -218,6 +226,15 @@ Function ActivateAIMode(Bool reassert)
     ; PETPLAY-AI (0.19.0): лимит правил - настройка ядра; на первом запуске
     ; на этом сейве она берёт значение слайдера MP
     AdoptMaxRules(d)
+    ; PETPLAY-AI (0.22.2): веса ивентов MP - все на 1 (вес 0 в его MCM
+    ; блокировал бы ивент для владельца); прежние значения не запоминаются
+    MPWeightsToOne(d, em, MPN_State.PQ())
+    ; PETPLAY-AI (0.23.0): сейв сохранён на паузе - законы снова на "allowed"
+    ; (копия прежних не затирается) и зеркало паузы - на владельца
+    If MPN_State.IsSuspended()
+        MPN_State.MPLawsSuspend()
+        MirrorSuspend(MPN_State.Owner())
+    EndIf
     ; события Pet Project: все случайные входы в ноль
     em.breakfastChance = 0
     em.wakeUpChance = 0
@@ -243,6 +260,11 @@ EndFunction
 
 ; Вернуть настройки Petplay и выключить AI-режим.
 Function DeactivateAIMode()
+    ; PETPLAY-AI (0.23.0): выключение AI-режима снимает паузу мода - законы MP
+    ; возвращаются, ванильный Petplay играет по своему MCM
+    If MPN_State.IsSuspended()
+        SetSuspend(False, True)
+    EndIf
     pc_DealsQuest d = MPN_State.Deals()
     pp_eventManager em = MPN_State.Em()
     If d && em
@@ -336,6 +358,124 @@ Function AdoptMaxRules(pc_DealsQuest d)
     Debug.Trace("[Petplay AI] max rules taken from Petplay's slider: " + MPN_Blocks.MaxRules())
 EndFunction
 
+; PETPLAY-AI (0.22.2): веса ивентов MP - все на 1. Вес не влияет на то, что
+; выбирает наш владелец (нашу выборку он не интересует), но вес 0 в MCM MP
+; блокирует ивент для владельца: правило - MPN_DealBlockReason / DealUsable,
+; сцена - MPN_CanStartAI, поручение - MPN_ErrandBlockReason. По умолчанию MP
+; держит 11 правил с весом 0 (кляп, повязка на глаза и т.п.). Зовётся из
+; ActivateAIMode - при включении AI-режима, при каждой загрузке сейва с
+; включённым режимом и по кнопке «Re-apply AI mode» (тот же путь). Без
+; запоминания прежних значений и без слежки в тике (решение пользователя
+; 2026-12-17): игрок ставит наш мод не ради ванильного MP, в ридми будет
+; сказано, что мод перезаписывает MCM MP; поменял там что-то - нажми Re-apply.
+; Трюки - те же сделки (ids 28/29), уходят вместе с правилами. Solicitation
+; (WSolicit) не наш: поручение удалено в 0.19.1.
+Function MPWeightsToOne(pc_DealsQuest d, pp_eventManager em, pc_PetQuests pq)
+    Int nr = 0            ; сколько весов правил поставлено
+    Int ns = 0            ; ... сцен
+    Int ne = 0            ; ... поручений
+    If d
+        d.Setup()       ; массивы сделок созданы (SetupWeights готовый массив не трогает)
+        Int i = 1
+        While i <= d.NUM_DEALS && i < d.DealWeight.Length
+            d.DealWeight[i] = 1
+            nr += 1
+            i += 1
+        EndWhile
+    EndIf
+    If em && em.eventList
+        pp_baseEvent e = None
+        Int j = 0
+        While j < em.eventList.Length && em.eventList[j] != None
+            e = em.eventList[j]
+            e.weight = 1
+            ns += 1
+            j += 1
+        EndWhile
+    EndIf
+    If pq
+        pq.WDeliver = 1
+        pq.WFetch = 1
+        pq.WBreed = 1
+        ne = 3
+    EndIf
+    Debug.Trace("[Petplay AI] MP weights set to 1: rules " + nr + ", scenes " + ns + ", errands " + ne)
+EndFunction
+
+; ===========================================================================
+; PETPLAY-AI (0.23.0): ПАУЗА МОДА - тумблер "Suspend the mod" на Core панели
+; ===========================================================================
+; Пока пауза включена (ключ MPN_Suspend, живёт в сейве):
+;  - не начинается ни один ивент из любого источника (MPN_Blocks.CoreBlock,
+;    код "suspend"); настройки ивентов не трогаются - после снятия каждый
+;    пересчитывается сам;
+;  - владелец не получает ничего: позывы, уведомления и реплики ему молчат
+;    (шлюзы ниже и в тике), промпт-подмодули слоя закрыты условием, девять
+;    действий SkyrimNet не предлагаются (условие "MPN_Suspend == 0" в их YAML,
+;    значение - зеркало на актере-владельце, MirrorSuspend);
+;  - все законы Petplay стоят на "allowed": прежние значения сохраняет и
+;    возвращает источник (pc_DealsQuest.MPN_LawsSuspend / MPN_LawsRestore);
+;  - идущее не трогаем: правило, сцена и поручение доходят сами.
+; Ванильный Petplay не просыпается: флаг MPN_AI и обнулённые шансы остаются.
+; Отложенные старты снимаются, как при выключенном AI-режиме (MPN_Actions,
+; MPN_Scenes); ожидающие позыв, "Trigger now" и реплику по сделке сбрасываем.
+; Выключение AI-режима снимает паузу (DeactivateAIMode).
+
+; Зеркало паузы на актере - для условий действий слоя: "none" в условиях
+; действий не проверен, ключи там читаются с currentActor. 1 - на паузе; иначе
+; ключ снят. Зовётся из SetSuspend, каждым тиком следом за PublishKindFlags
+; (новый владелец) и при загрузке сейва с паузой; прежнему владельцу ключ
+; снимается вместе с MPN_Can* (PublishSnapshot).
+Function MirrorSuspend(Actor ow)
+    If !ow
+        Return
+    EndIf
+    If MPN_State.IsSuspended()
+        StorageUtil.SetIntValue(ow, MPN_State.KeySuspend(), 1)
+    Else
+        StorageUtil.UnSetIntValue(ow, MPN_State.KeySuspend())
+    EndIf
+EndFunction
+
+; Включить / снять паузу. quiet - без уведомления (снятие при выключении
+; AI-режима). Идемпотентно. Статусы на вкладках панели пересоберёт ближайший
+; тик моста: панель - меню, тик придёт после её закрытия.
+Function SetSuspend(Bool on, Bool quiet)
+    If on == MPN_State.IsSuspended()
+        Return
+    EndIf
+    ; пауза имеет смысл только в AI-режиме (тумблер и рисуется только там)
+    If on && !aiActive
+        Return
+    EndIf
+    Actor owner = MPN_State.Owner()
+    If on
+        StorageUtil.SetIntValue(None, MPN_State.KeySuspend(), 1)
+        MPN_State.MPLawsSuspend()
+        ; ожидающее владельцу больше не нужно
+        nudgePending = False
+        triggerPending = False
+        wordDuePhase = ""
+        wordDueDeal = ""
+        ; действия сцен, поручений и трюков закрывает и флаг видов
+        PublishKindFlags(0, 0, 0)
+    Else
+        MPN_State.MPLawsRestore()
+        StorageUtil.UnSetIntValue(None, MPN_State.KeySuspend())
+    EndIf
+    MirrorSuspend(owner)
+    Debug.Trace("[Petplay AI] suspend " + on)
+    If !quiet
+        If on
+            Debug.Notification("[Petplay AI] The mod is suspended.")
+        Else
+            Debug.Notification("[Petplay AI] The mod is back on.")
+        EndIf
+    EndIf
+    ; списки и флаги видов - сразу, не ждать десятисекундного тика
+    RegisterForSingleUpdate(1.0)
+EndFunction
+
 ; ===========================================================================
 ; События от патченного Petplay
 ; ===========================================================================
@@ -359,7 +499,8 @@ EndEvent
 ; (DirectNarration адресован владельцу - он обязан ответить и решить сам).
 ; Вызывается из ModEvent-обработчика и напрямую из MCM-кнопки.
 Function NotifyOffense(String what, Int weight)
-    If !MPN_State.IsOn()
+    ; PETPLAY-AI (0.23.0): на паузе мода владельцу ничего не идёт
+    If !MPN_State.IsOn() || MPN_State.IsSuspended()
         Return
     EndIf
     Actor owner = MPN_State.Owner()
@@ -383,7 +524,7 @@ EndFunction
 ; закрылась сама по истечении окна ожидания (closed). strArg = "фаза|имя
 ; сделки", numArg = слот.
 Event OnMPNDealPhase(String strArg, Float numArg)
-    If !aiActive
+    If !aiActive || MPN_State.IsSuspended()      ; 0.23.0: на паузе мода владельцу ничего не идёт
         Return
     EndIf
     Actor owner = MPN_State.Owner()
@@ -521,7 +662,7 @@ EndFunction
 ; задачу-сделку (deal) или поручение (quest). В AI-режиме это просто
 ; реплика для нейросети.
 Event OnMPNPlayerAsk(String strArg, Float numArg)
-    If !aiActive
+    If !aiActive || MPN_State.IsSuspended()      ; 0.23.0: на паузе мода владельцу ничего не идёт
         Return
     EndIf
     Actor owner = MPN_State.Owner()
@@ -540,7 +681,7 @@ EndEvent
 ; Поручение выдано и выполнено (патч pc_PetQuests). strArg = "фаза|текст".
 ; Фаза "done": питомец справился - владелец сам решает, как отреагировать.
 Event OnMPNErrand(String strArg, Float numArg)
-    If !aiActive
+    If !aiActive || MPN_State.IsSuspended()      ; 0.23.0: на паузе мода владельцу ничего не идёт
         Return
     EndIf
     Actor owner = MPN_State.Owner()
@@ -573,6 +714,11 @@ Event OnMPNCourt(String strArg, Float numArg)
     Int bar = StringUtil.Find(strArg, "|")
     String reason = StringUtil.Substring(strArg, 0, bar)
     String holdName = StringUtil.Substring(strArg, bar + 1)
+    ; PETPLAY-AI (0.23.0): на паузе мода владельцу ничего не идёт, кроме ветки
+    ; "off" - сорванный визит гасит флаг сцены и пишет факт игроку
+    If MPN_State.IsSuspended() && reason != "off"
+        Return
+    EndIf
     If reason == "off"
         ; PETPLAY-AI (0.9.4): визит к двору сорван (MPNFinishAbort в слоте Ярла:
         ; питомец ушёл с пути, встреча не началась, во дворце никого...).
@@ -682,6 +828,10 @@ Event OnMPNBowl(String strArg, Float numArg)
     If result != 0
         Debug.Trace("[Petplay AI] bowl event not registered (" + result + "): " + text)
     EndIf
+    ; PETPLAY-AI (0.23.0): на паузе мода - только факт, без мысли и реплики
+    If MPN_State.IsSuspended()
+        Return
+    EndIf
     Bool wantThought = Utility.RandomInt(0, 1) == 0
     Bool delivered = False
     If wantThought
@@ -746,10 +896,11 @@ Event OnUpdate()
     MPN_MarkGuards()
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): страховка каждый тик
     ; PETPLAY-AI (0.20.0): нарушение правила - реплика владельцу; когда она
-    ; ушла, позыв инициативы в этом тике лишний
+    ; ушла, позыв инициативы в этом тике лишний. PETPLAY-AI (0.23.0): на паузе
+    ; мода владельцу ничего не идёт (позыв ниже закрыт собственным шлюзом)
     Bool violationTold = False
     Actor violOwner = MPN_State.Owner()
-    If violOwner
+    If violOwner && !MPN_State.IsSuspended()
         violationTold = CheckRuleViolations(violOwner)
     EndIf
     If !violationTold
@@ -808,6 +959,8 @@ Function PublishSnapshot()
             StorageUtil.UnSetIntValue(markedOwner, "MPN_CanScene")
             StorageUtil.UnSetIntValue(markedOwner, "MPN_CanErrand")
             StorageUtil.UnSetIntValue(markedOwner, "MPN_CanTrick")
+            ; PETPLAY-AI (0.23.0): зеркало паузы (условие действий слоя) - тоже
+            StorageUtil.UnSetIntValue(markedOwner, MPN_State.KeySuspend())
         EndIf
         If owner
             StorageUtil.SetIntValue(owner, MPN_State.KeyIsOwner(), 1)
@@ -816,8 +969,9 @@ Function PublishSnapshot()
     EndIf
 
     ; доставка отложенного нарратива по сделке (фаза пришла во время
-    ; перемещения/меню); только если сделка всё ещё ждёт слова
-    If wordDueDeal != "" && owner && NarrationReady(owner)
+    ; перемещения/меню); только если сделка всё ещё ждёт слова.
+    ; PETPLAY-AI (0.23.0): на паузе мода реплика не доставляется
+    If wordDueDeal != "" && owner && NarrationReady(owner) && !MPN_State.IsSuspended()
         If StringUtil.Find(d.MPN_DealsText(), wordDueDeal) >= 0
             NarrateDealWord(wordDuePhase, wordDueDeal, owner)
         EndIf
@@ -1003,6 +1157,9 @@ Function PublishSnapshot()
     ; неблокнутый ивент вида (в скоупе, скрытый или ещё до выборки) открывает
     ; действие - скрытые владелец зовёт по имени
     PublishKindFlags(MPN_Blocks.Flag(MPN_Blocks.AnyAvail("scene", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("errand", sk)), MPN_Blocks.Flag(MPN_Blocks.AnyAvail("trick", sk)))
+    ; PETPLAY-AI (0.23.0): зеркало паузы - на актуального владельца (условие
+    ; "MPN_Suspend == 0" в действиях слоя; см. MirrorSuspend)
+    MirrorSuspend(owner)
     ; прилипчивая выборка N из доступных (ключи "kind|name")
     String[] sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), offerN)
     ; PETPLAY-AI (0.20.2): гарантия «хотя бы одна сцена» (0.11.0, всегда
@@ -1588,7 +1745,8 @@ Bool Function MPN_InDungeon()
 EndFunction
 
 Function CheckOwnerInitiative()
-    If !aiActive
+    ; PETPLAY-AI (0.23.0): на паузе мода позывов владельцу нет
+    If !aiActive || MPN_State.IsSuspended()
         Return
     EndIf
     Float hours = StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0)
@@ -1676,6 +1834,11 @@ Function TestNudge()
         Debug.Notification("[Petplay AI] AI mode is off.")
         Return
     EndIf
+    ; PETPLAY-AI (0.23.0): на паузе мода владельцу ничего не идёт
+    If MPN_State.IsSuspended()
+        Debug.Notification("[Petplay AI] The mod is suspended.")
+        Return
+    EndIf
     Actor owner = MPN_State.Owner()
     If !owner
         Debug.Notification("[Petplay AI] You have no owner right now.")
@@ -1711,7 +1874,8 @@ EndFunction
 ; Игрок нажал "Trigger now" в карточке (MPN_UI). False - в AI-режиме
 ; владельцу никто не решает, вызвать нечего.
 Bool Function MPN_ArmTrigger(String kind, String name)
-    If !aiActive || kind == "" || name == ""
+    ; 0.23.0: на паузе мода вызывать нечего - все ивенты блокнуты
+    If !aiActive || MPN_State.IsSuspended() || kind == "" || name == ""
         Return False
     EndIf
     triggerKind = kind
@@ -1861,6 +2025,10 @@ EndFunction
 String Function WhyNoUrge(Bool fromMenu)
     If !aiActive
         Return "AI mode is off"
+    EndIf
+    ; PETPLAY-AI (0.23.0): пауза мода (шлюз CheckOwnerInitiative - тот же)
+    If MPN_State.IsSuspended()
+        Return "the mod is suspended"
     EndIf
     Float hours = StorageUtil.GetFloatValue(None, "MPN_Initiative", 4.0)
     If hours <= 0.0
