@@ -3,36 +3,36 @@
 **ServitudeNet — an AI owner for Mothra's Petplay, on SkyrimNet.**  
 *A bridge between submissive-roleplay mods and SkyrimNet: the owner NPC decides, the mod makes it happen.*
 
-**Contents:** 
-What this mod is · 
-Purposes of this mod · 
-Requirements · 
-Important · 
-How it works · 
-Tutorial · 
-Getting started · 
-Settings · 
-What is taken from Mothra's Petplay · 
-Known bugs · 
-Plans · 
-AI transparency · 
-Credits ·
+**Contents:**\
+[What this mod is](#what-this-mod-is)\
+[Purposes of this mod](#purposes-of-this-mod)\
+[Requirements](#requirements)\
+[Important](#important)\
+[How it works](#how-it-works)\
+[Tutorial](#tutorial)\
+[Getting started](#getting-started)\
+[Settings](#settings)\
+[What is taken from Mothra's Petplay](#what-is-taken-from-mothras-petplay)\
+[Known bugs](#known-bugs)\
+[Plans](#plans-for-the-next-patch)\
+[AI transparency](#ai-transparency)\
+[Credits](#credits)
 
 ---
 
 ## What this mod is
 
 ServitudeNet is an aggregator, or a bridge: it takes the events and mechanics of submissive-roleplay mods (for now just Mothra's
-Petplay, Submissive Lola is planned for later) and hands them to one owner NPC, played by SkyrimNet. It does not rewrite code from other mods, just points skyrimnet at it.
+Petplay; Submissive Lola is planned for later) and hands them to one owner NPC, played by SkyrimNet. It does not contain content from other mods (but may patch them). It just points SkyrimNet at the necessary events.
 
 The events are sorted into groups the owner thinks in: **Rules**, **Scenes**, **Errands** and **Tricks**. In game the
-owner chooses from them, and you get flexible control over which events exist for the owner at all. Also there's a small script that creates silent messages for skyrimnet when a character is locked into a bondage contraption.
+owner chooses from them, and you get flexible control over which events exist for the owner at all. Also there's a small script that creates quiet events for SkyrimNet when a character is locked into a bondage contraption.
 
-In short: Your chosen owner now decides what happens and when not based on random triggers, but according to the roleplay.
+In short: your chosen owner now decides what happens and when — not on random triggers, but according to the roleplay.
 
 ## Purposes of this mod
 
-- **Integrate submissive mods with SkyrimNet.** If they're bored, you may expect an event. If they're angered, you may expect a punishment and so on. The events are now triggered when the owner wants them.
+- **Integrate submissive mods with SkyrimNet.** If the owner is bored, you may expect an event; angered — a punishment; and so on. The events are now triggered when the owner wants them.
 - **Make submissive mods work together**, instead of headbutting each other.
 - **Provide a single interface** for the settings of those mods.
 - **Give you, the player, agency** over how big or small you want the prompts to be.
@@ -41,9 +41,9 @@ In short: Your chosen owner now decides what happens and when not based on rando
 
 |  |  |
 | --- | --- |
-| __Required__ | SKSE · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with so far ( https://www.loverslab.com/files/file/52820-mothras-pets-and-owners-follower-survival-devious-enhancement/ )· Not the 7.x.x! Also you need everything Mothra's Petplay 5.16.2 needs (You can download the description too, but ofc SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
+| __Required__ | SKSE · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with so far (<https://www.loverslab.com/files/file/52820-mothras-pets-and-owners-follower-survival-devious-enhancement/> — the old Petplay and its description are still there). Not the 7.x.x: that is a full rebuild under another name, *Mothra's Pets and Owners*! You also need everything Mothra's Petplay 5.16.2 needs (SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
 | __For the settings panel__ | Magelight UI 1.3.0 or newer. Very much recommended! Without it the mod runs on its defaults and can only be switched on and off in the MCM |
-| __Optional__ | More Nasty Critters — the errand *Breeding* · Milk Mod Economy — the rule *Lactacid* · powerofthree's Papyrus Extender — to recognise ZaZ bondage furniture (Devious Devices contraptions are reported without it). Without the mod an event needs, the event is simply not shown, and that is normal |
+| __Optional__ | Devious Devices: Contraptions — the scene *A night on display* · More Nasty Critters — the errand *Breeding* · Milk Mod Economy — the rule *Lactacid* · powerofthree's Papyrus Extender — to recognise ZaZ bondage furniture (Devious Devices contraptions are reported without it). Without the mod an event needs, the event is simply not shown, and that is normal |
 
 ## Important
 
@@ -70,7 +70,7 @@ keeps the pet, and the live picture: bond, rules on the pet, a pending offense, 
 guards; **665** — the technical one (what the actions are for).
 
 Worth knowing: AI is often afraid to initiate anything. I tried to solve it with the owner nudge, but
-understand that you should also try different models for the roleplay. I've tested this with deepseek/deepseek-v4.1-flash for dialogue and deepseek/deepseek-v3.2 for Action evaluation and it works better than expected.
+understand that you should also try different models for the roleplay. I've tested this with `deepseek/deepseek-v4.1-flash` for dialogue and `deepseek/deepseek-v3.2` for Action evaluation and it works better than expected.
 
 ### The owner's actions
 
@@ -101,7 +101,7 @@ dialogue lines inside its scenes, and a few topics the pet starts (begging for f
 
 ### Events
 
-An event is anything the owner can do with the pet through the mod. I handpicked what all the events from Monthra's petplay and organized them in four kinds:
+An event is anything the owner can do with the pet through the mod. I handpicked the events from Mothra's Petplay and organized them in four kinds:
 
 | Kind | What it is | Examples | Action |
 | --- | --- | --- | --- |
@@ -137,6 +137,8 @@ with:
 
 From the game:
 
+- __An offense.__ When the pet gets arrested, or breaks one of the few rules Mothra's Petplay still watches by itself, the
+  owner is told and decides: punish, forgive, or let it go. Until then the offense stays open.
 - __A rule is being broken.__ The first time it calls for a remark; if it goes on or happens again, for a reprimand and a
   punishment. The rule itself stays in force until it runs out.
 - __A rule has run out.__ The devices stay on until the owner frees the pet.
@@ -150,9 +152,12 @@ Guards get the pet laws of the hold you are in (Mothra's Petplay mechanic).
 
 ### Failed scenes
 
-Some scenes of Mothra's Petplay may be incompatible with mods that change locations: *A stay at the inn*, for example,
-will most likely fail in a non-vanilla tavern. This is accounted for. If a scene dies at start, it is switched off for
-that place for good. I would recommend turning the failed event off altogether (especially *A stay at the inn* if you modified taverns). But there's a way to re-enable it if you really need it — open its card and press __Try again here__, or press __Re-enable all failed scenes__ on Core.
+Some scenes of Mothra's Petplay may be incompatible with mods that change locations: *A stop at an inn* and
+*A stop at an inn with company*, for example, will most likely fail in a non-vanilla tavern. This is accounted for.
+If a scene dies at start, it is switched off for that place for good. I would recommend turning the failed event off
+altogether (especially these two if you modified taverns). But there's a way to re-enable it if you really need it — open
+its card and press __Try again here__, or press __Re-enable all failed scenes__ on Core.
+The mod's own scene *A night on display* is meant as the replacement for these two.
 
 ### Own content
 
@@ -162,9 +167,9 @@ without it the scene is not offered.
 
 ## Getting started
 
-1. __Install.__ Install the archive with a mod manager as any other mod and put it below skyrimnet and Monthra's petplay in your load order.
+1. __Install.__ Install the archive with a mod manager, as any other mod. It must win the conflict with Mothra's Petplay.
 2. Choose your owner through Mothra's Petplay's own dialogue. (Later there will be a way without this step.)
-3. Check ServitudeNet mcm and choose a hotkey for the magelight ui.
+3. Check ServitudeNet MCM and choose a hotkey for the Magelight UI.
 4. Press the hotkey — or open Magelight UI's mod list and pick ServitudeNet — and switch __Owner decided by AI__ on.
    The same switch is in the MCM.
 5. Look through __Events__ and switch off the events that are not to your taste. Also configure other settings.
@@ -228,17 +233,16 @@ Events panel key.
 
 ## Known bugs
 
-- *Time in the pillory*: Adjusted timescale does not work. - this is due to Mothra's petplay 5.16.2 technicalities.
+- *Time in the pillory*: Adjusted timescale does not work — this is due to Mothra's Petplay 5.16.2 technicalities.
 
 ## Plans for the next patch
 
-- Separate this mod's Adjusted timescale from Mothra's Petplay.
 - Choosing the owner in this mod.
 - A bond mechanic of the mod's own, with its own settings.
 - A way to switch off the laws mechanic and the registration.
 - The collar, configured by this mod.
 - Mothra's Petplay stops being a hard requirement.
-  
+
 ## Plans for later patches
 
 - Development of the punishment and reward mechanics.
@@ -255,5 +259,5 @@ All of the code was written by GLM. I made the design decisions on the mechanics
 ## Credits
 
 - __SkyrimNet__ — this mod is built on it.
-- __Mothra's Petplay and it's author__ — the mod bridged here; most of its content is used as is.
+- __Mothra's Petplay and its author__ — the mod bridged here; most of its content is used as is.
 - __GLM__ — wrote the code.
