@@ -22,8 +22,8 @@ Credits ·
 
 ## What this mod is
 
-ServitudeNet is an aggregator, or a bridge: it takes the events and mechanics of submissive-roleplay mods — Mothra's
-Petplay today, Submissive Lola later — and hands them to one owner NPC, played by SkyrimNet. It does not rewrite code from other mods, just points skyrimnet at it
+ServitudeNet is an aggregator, or a bridge: it takes the events and mechanics of submissive-roleplay mods (for now just Mothra's
+Petplay, Submissive Lola is planned for later) and hands them to one owner NPC, played by SkyrimNet. It does not rewrite code from other mods, just points skyrimnet at it.
 
 The events are sorted into groups the owner thinks in: **Rules**, **Scenes**, **Errands** and **Tricks**. In game the
 owner chooses from them, and you get flexible control over which events exist for the owner at all. Also there's a small script that creates silent messages for skyrimnet when a character is locked into a bondage contraption.
