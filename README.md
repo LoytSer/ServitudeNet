@@ -3,8 +3,20 @@
 **ServitudeNet — an AI owner for Mothra's Petplay, on SkyrimNet.**  
 *A bridge between submissive-roleplay mods and SkyrimNet: the owner NPC decides, the mod makes it happen.*
 
-**Contents:** What this mod is · Purposes of this mod · Requirements · Important · How it works · Tutorial · Getting
-started · Settings · What is taken from Mothra's Petplay · Known bugs · Plans · AI transparency · Credits
+**Contents:** 
+What this mod is · 
+Purposes of this mod · 
+Requirements · 
+Important · 
+How it works · 
+Tutorial · 
+Getting started · 
+Settings · 
+What is taken from Mothra's Petplay · 
+Known bugs · 
+Plans · 
+AI transparency · 
+Credits ·
 
 ---
 
