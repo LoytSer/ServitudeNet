@@ -1,5 +1,5 @@
 Scriptname MPN_Actions extends Quest
-{Функции-цели YAML-действий слоя custom.petplay-ai. Нейросеть выбирает их
+{Функции-цели YAML-действий слоя loyt.servitudenet. Нейросеть выбирает их
 в диалоге; каждая функция короткая и защитная: проверяет режим, спикера и
 состояние, выполняет механику Mothra's Petplay и сообщает результат событием
 (успех - постоянное событие, отказ - короткий фидбек для LLM).
@@ -501,7 +501,7 @@ Event OnUpdate()
             ; ("A night on display") из скоупа. Смерть сцены = только диагноз.
             If mpnEventAnnounceName != "" && mpnEventAnnounceOwner
                 If em
-                    em.lib.log("[Petplay AI] scene '" + mpnEventAnnounceName + "' closed itself at once")
+                    em.lib.log("[ServitudeNet] scene '" + mpnEventAnnounceName + "' closed itself at once")
                     ; PETPLAY-AI (0.14.0): сцена умерла при старте в этом месте -
                     ; блокнута здесь до ручного включения (решение пользователя;
                     ; снять - кнопка MCM "Re-enable failed scenes"). Менеджер

@@ -381,7 +381,7 @@ EndFunction
 
 ; Диагностика: какой вызов отбил блок (Papyrus-лог).
 Function Trace(String kind, String name, String code) Global
-    Debug.Trace("[Petplay AI] blocked (" + code + "): " + kind + "|" + name)
+    Debug.Trace("[ServitudeNet] blocked (" + code + "): " + kind + "|" + name)
 EndFunction
 
 ; ===========================================================================
@@ -463,7 +463,7 @@ Function AddKind(String kind, String[] rows, Bool sampled = True, String key = "
                 MigrateKeys(oldKind, oldName, kind, name)
             EndIf
             If StatusHas(kind, name, key)
-                Debug.Trace("[Petplay AI] duplicate event " + kind + "|" + name + " - the first one stays, '" + source + "' is not added")
+                Debug.Trace("[ServitudeNet] duplicate event " + kind + "|" + name + " - the first one stays, '" + source + "' is not added")
             Else
                 String code = CoreBlock(kind, name, RowTags(rows[i]))
                 If code == ""
@@ -750,7 +750,7 @@ Function MigrateKeys(String oldKind, String oldName, String kind, String name) G
     EndIf
     StorageUtil.UnSetFloatValue(None, "MPN_CDAt" + old)
     If moved > 0
-        Debug.Trace("[Petplay AI] settings moved to the new keys: " + old + " -> " + now + " (" + moved + ")")
+        Debug.Trace("[ServitudeNet] settings moved to the new keys: " + old + " -> " + now + " (" + moved + ")")
     EndIf
 EndFunction
 
@@ -935,7 +935,7 @@ Function NoteFailed(String name) Global
     While StorageUtil.StringListCount(None, "MPN_FailedLog") > 30
         StorageUtil.StringListRemoveAt(None, "MPN_FailedLog", 0)
     EndWhile
-    Debug.Trace("[Petplay AI] scene '" + name + "' failed here (" + here.GetName() + ") - blocked until re-enabled")
+    Debug.Trace("[ServitudeNet] scene '" + name + "' failed here (" + here.GetName() + ") - blocked until re-enabled")
 EndFunction
 
 ; Ручное включение всех фейлов разом (кнопка MCM и панель Magelight): снимает
@@ -950,7 +950,7 @@ Int Function ClearFailed() Global
     StorageUtil.StringListClear(None, "MPN_FailedKeys")
     StorageUtil.StringListClear(None, "MPN_FailedLog")
     If n > 0
-        Debug.Trace("[Petplay AI] failed scenes re-enabled (" + n + ")")
+        Debug.Trace("[ServitudeNet] failed scenes re-enabled (" + n + ")")
     EndIf
     Return n
 EndFunction
@@ -971,7 +971,7 @@ Bool Function ReenableFailed(String name) Global
     If StorageUtil.FormListCount(None, FailedKey(name)) == 0
         StorageUtil.StringListRemove(None, "MPN_FailedKeys", name)
     EndIf
-    Debug.Trace("[Petplay AI] scene '" + name + "' re-enabled here (" + here.GetName() + ")")
+    Debug.Trace("[ServitudeNet] scene '" + name + "' re-enabled here (" + here.GetName() + ")")
     Return True
 EndFunction
 
@@ -1053,7 +1053,7 @@ Function StartCooldowns(String kind, String name) Global
         any = True
     EndIf
     If any
-        Debug.Trace("[Petplay AI] cooldown started after " + kind + "|" + name + ": own " + CdDays(kind, name) + " days, global " + CdGlobal() + " h")
+        Debug.Trace("[ServitudeNet] cooldown started after " + kind + "|" + name + ": own " + CdDays(kind, name) + " days, global " + CdGlobal() + " h")
     EndIf
 EndFunction
 
@@ -1148,7 +1148,7 @@ Function SceneBegan(String key, String name) Global
     StorageUtil.SetStringValue(None, "MPN_SceneKey", key)
     StorageUtil.SetStringValue(None, "MPN_SceneName", name)
     If key != ""
-        Debug.Trace("[Petplay AI] scene on: " + key)
+        Debug.Trace("[ServitudeNet] scene on: " + key)
     EndIf
 EndFunction
 
@@ -1168,7 +1168,7 @@ Function SceneEnded(Bool happened) Global
         StartCooldowns(Field(key, 0), Field(key, 1))
     EndIf
     If key != ""
-        Debug.Trace("[Petplay AI] scene off: " + key + " (counted " + happened + ")")
+        Debug.Trace("[ServitudeNet] scene off: " + key + " (counted " + happened + ")")
     EndIf
 EndFunction
 
@@ -1250,10 +1250,10 @@ Function RulesViolatedAdd(String name) Global
 EndFunction
 
 ; Лимит одновременных правил - настройка ядра: 0-10, ключ "MPN_MaxRules",
-; вкладка Core панели (MPN_UI.ApplySetting). До 0.19.0 лимит был слайдером
-; Mothra's Petplay ("Deals at the same time"): мост переносит его значение
-; сюда при первом включении AI-режима и держит лимит MP равным нашему, пока
-; режим включён (MPN_Bridge.SaveChances / PublishSnapshot).
+; вкладка Core панели (MPN_UI.ApplySetting). Со значениями Mothra's Petplay
+; не связан (0.24.2): в AI-режиме мост ставит его слайдер "Deals at the same
+; time" на 10 и возвращает прежнее значение при выключении режима
+; (MPN_Bridge.ActivateAIMode / RestoreChances).
 Int Function MaxRules() Global
     Return StorageUtil.GetIntValue(None, "MPN_MaxRules", 10)
 EndFunction

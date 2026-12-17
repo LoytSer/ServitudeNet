@@ -13,7 +13,7 @@ Scriptname MPN_Bridge extends Quest
   откуда их читают промпт-подмодули через papyrus_util.
 
 Решения (какая сделка, наказывать ли, прощать ли) принимает LLM через
-действия из слоя custom.petplay-ai (см. MPN_Actions).
+действия из слоя loyt.servitudenet (см. MPN_Actions).
 
 Пауза мода (0.23.0, тумблер "Suspend the mod" на Core панели; SetSuspend
 ниже): пока включена, не начинается ни один ивент, владелец не получает
@@ -187,13 +187,13 @@ EndFunction
 Bool Function CanEnable(Bool verbose)
     If !MPN_State.PetplayInstalled()
         If verbose
-            Debug.Notification("[Petplay AI] Mothra's Petplay is not installed.")
+            Debug.Notification("[ServitudeNet] Mothra's Petplay is not installed.")
         EndIf
         Return False
     EndIf
     If !MPN_Compat.IsSkyrimNetCompatible()
         If verbose
-            Debug.Notification("[Petplay AI] SkyrimNet " + MPN_Compat.MinimumVersion() + "+ is required.")
+            Debug.Notification("[ServitudeNet] SkyrimNet " + MPN_Compat.MinimumVersion() + "+ is required.")
         EndIf
         Return False
     EndIf
@@ -223,9 +223,12 @@ Function ActivateAIMode(Bool reassert)
         Return
     EndIf
     SaveChances(d, em)
-    ; PETPLAY-AI (0.19.0): лимит правил - настройка ядра; на первом запуске
-    ; на этом сейве она берёт значение слайдера MP
-    AdoptMaxRules(d)
+    ; PETPLAY-AI (0.24.2): лимит правил - только наш (MPN_MaxRules), со
+    ; значениями MP он не связан. Слайдер MP "Deals at the same time" в
+    ; AI-режиме стоит на максимуме (10): решает ядро, MP не режет раньше.
+    ; Прежнее значение слайдера сохранено строкой выше (MPN_CH_maxActive) и
+    ; вернётся при выключении AI-режима (RestoreChances)
+    d.MaxActive = 10
     ; PETPLAY-AI (0.22.2): веса ивентов MP - все на 1 (вес 0 в его MCM
     ; блокировал бы ивент для владельца); прежние значения не запоминаются
     MPWeightsToOne(d, em, MPN_State.PQ())
@@ -254,7 +257,7 @@ Function ActivateAIMode(Bool reassert)
     RegisterForSingleUpdate(2.0)
     If !reassert
         MPN_Events.SendAIEvent(True, MPN_State.Owner(), PlayerRef)
-        Debug.Notification("[Petplay AI] The owner's decisions are now the AI's.")
+        Debug.Notification("[ServitudeNet] The owner's decisions are now the AI's.")
     EndIf
 EndFunction
 
@@ -287,7 +290,7 @@ Function DeactivateAIMode()
     ; нарушения решает сам Petplay, счётчики сообщений владельцу не нужны
     ClearViolationLedger()
     MPN_Events.SendAIEvent(False, MPN_State.Owner(), PlayerRef)
-    Debug.Notification("[Petplay AI] Mothra's Petplay runs its own scripts again.")
+    Debug.Notification("[ServitudeNet] Mothra's Petplay runs its own scripts again.")
 EndFunction
 
 ; --- сохранение/восстановление ванильных настроек ---
@@ -334,28 +337,12 @@ Function RestoreChances(pc_DealsQuest d, pp_eventManager em)
     d.WeightTalks = StorageUtil.GetIntValue(None, "MPN_CH_weightTalks", 1) == 1
     d.ArousalTalks = StorageUtil.GetIntValue(None, "MPN_CH_arousalTalks", 1) == 1
     ; PETPLAY-AI (0.19.0): лимит MP - каким был до AI-режима (пока режим
-    ; включён, мост держит его равным MPN_MaxRules). Сохранён не на всяком
+    ; включён, мост держит его на 10 - 0.24.2). Сохранён не на всяком
     ; сейве: на тех, где AI-режим включили до 0.19.0, - только если успели
     If StorageUtil.HasIntValue(None, "MPN_CH_maxActive")
         d.MaxActive = StorageUtil.GetIntValue(None, "MPN_CH_maxActive", d.MaxActive)
     EndIf
     StorageUtil.UnSetIntValue(None, MPN_State.KeySavedChances())
-EndFunction
-
-; PETPLAY-AI (0.19.0): настройка лимита правил пришла из слайдера MP ("Deals
-; at the same time"). На первом запуске на этом сейве наша настройка
-; (MPN_MaxRules) берёт его значение, а само оно помечается как ванильное -
-; вернётся в MP, когда AI-режим выключат. Идемпотентно: зовётся при каждом
-; включении AI-режима (в том числе повторном после загрузки).
-Function AdoptMaxRules(pc_DealsQuest d)
-    If StorageUtil.HasIntValue(None, "MPN_MaxRules")
-        Return
-    EndIf
-    MPN_Blocks.SetMaxRules(d.MaxActive)
-    If !StorageUtil.HasIntValue(None, "MPN_CH_maxActive")
-        StorageUtil.SetIntValue(None, "MPN_CH_maxActive", d.MaxActive)
-    EndIf
-    Debug.Trace("[Petplay AI] max rules taken from Petplay's slider: " + MPN_Blocks.MaxRules())
 EndFunction
 
 ; PETPLAY-AI (0.22.2): веса ивентов MP - все на 1. Вес не влияет на то, что
@@ -399,7 +386,7 @@ Function MPWeightsToOne(pc_DealsQuest d, pp_eventManager em, pc_PetQuests pq)
         pq.WBreed = 1
         ne = 3
     EndIf
-    Debug.Trace("[Petplay AI] MP weights set to 1: rules " + nr + ", scenes " + ns + ", errands " + ne)
+    Debug.Trace("[ServitudeNet] MP weights set to 1: rules " + nr + ", scenes " + ns + ", errands " + ne)
 EndFunction
 
 ; ===========================================================================
@@ -464,12 +451,12 @@ Function SetSuspend(Bool on, Bool quiet)
         StorageUtil.UnSetIntValue(None, MPN_State.KeySuspend())
     EndIf
     MirrorSuspend(owner)
-    Debug.Trace("[Petplay AI] suspend " + on)
+    Debug.Trace("[ServitudeNet] suspend " + on)
     If !quiet
         If on
-            Debug.Notification("[Petplay AI] The mod is suspended.")
+            Debug.Notification("[ServitudeNet] The mod is suspended.")
         Else
-            Debug.Notification("[Petplay AI] The mod is back on.")
+            Debug.Notification("[ServitudeNet] The mod is back on.")
         EndIf
     EndIf
     ; списки и флаги видов - сразу, не ждать десятисекундного тика
@@ -517,7 +504,7 @@ EndFunction
 Function TestOffense()
     RegisterBridgeEvents()
     NotifyOffense("broken rule (test)", 3)
-    Debug.Notification("[Petplay AI] Offense event registered - close the MCM and watch the owner react.")
+    Debug.Notification("[ServitudeNet] Offense event registered - close the MCM and watch the owner react.")
 EndFunction
 
 ; Сделка завершилась (done), сломана (broken) и ждёт слова владельца, либо
@@ -629,7 +616,7 @@ Function NarrateViolation(String name, Int count, Actor owner)
         text = "Your pet " + pet + " is breaking the rule '" + name + "' again - reprimand them and punish them (ServitudeNetPunishPet)."
     EndIf
     SkyrimNetApi.DirectNarration(text, owner, PlayerRef)
-    Debug.Trace("[Petplay AI] violation reported (" + count + "): " + name)
+    Debug.Trace("[ServitudeNet] violation reported (" + count + "): " + name)
 EndFunction
 
 ; Правило ушло с питомца (истекло, снято, сорвано самим MP) - его счётчик
@@ -826,7 +813,7 @@ Event OnMPNBowl(String strArg, Float numArg)
     String text = MPN_State.PetName() + " " + what + "."
     Int result = SkyrimNetApi.RegisterPersistentEvent(text, PlayerRef, None)
     If result != 0
-        Debug.Trace("[Petplay AI] bowl event not registered (" + result + "): " + text)
+        Debug.Trace("[ServitudeNet] bowl event not registered (" + result + "): " + text)
     EndIf
     ; PETPLAY-AI (0.23.0): на паузе мода - только факт, без мысли и реплики
     If MPN_State.IsSuspended()
@@ -863,7 +850,7 @@ Event OnMPNStory(String strArg, Float numArg)
     EndIf
     Int result = SkyrimNetApi.RegisterPersistentEvent(strArg, PlayerRef, None)
     If result != 0
-        Debug.Trace("[Petplay AI] story event not registered (" + result + "): " + strArg)
+        Debug.Trace("[ServitudeNet] story event not registered (" + result + "): " + strArg)
     EndIf
     ; мысль игрока - не чаще раза в 15 секунд: сцены выдают боксы пачками
     ; (одевание + выдача поручения за одну секунду), а каждая мысль -
@@ -891,7 +878,7 @@ Event OnUpdate()
     ; 0.15.1, 12/11/2026); долго - пишем в лог
     Float took = Utility.GetCurrentRealTime() - t0
     If took > 2.0
-        Debug.Trace("[Petplay AI] snapshot slow - " + took + " s (a menu is open or the game is busy)")
+        Debug.Trace("[ServitudeNet] snapshot slow - " + took + " s (a menu is open or the game is busy)")
     EndIf
     MPN_MarkGuards()
     MPN_StuckEventWatch()         ; PETPLAY-AI (0.11.0): страховка каждый тик
@@ -926,14 +913,14 @@ Event OnUpdate()
         Actor trigOwner = MPN_State.Owner()
         If !trigOwner
             triggerPending = False
-            Debug.Trace("[Petplay AI] trigger dropped - no owner: " + triggerKind + "|" + triggerName)
+            Debug.Trace("[ServitudeNet] trigger dropped - no owner: " + triggerKind + "|" + triggerName)
         ElseIf NarrationReady(trigOwner)
             triggerPending = False
             Int trigResult = SkyrimNetApi.DirectNarration(TriggerText(triggerKind, triggerName, trigOwner, MPN_State.PetName()), trigOwner, PlayerRef)
-            Debug.Trace("[Petplay AI] trigger sent (" + trigResult + "): " + triggerKind + "|" + triggerName)
+            Debug.Trace("[ServitudeNet] trigger sent (" + trigResult + "): " + triggerKind + "|" + triggerName)
         ElseIf Utility.GetCurrentRealTime() - triggerArmedRT > 180.0
             triggerPending = False     ; не зависаем: мир так и не стал готов
-            Debug.Trace("[Petplay AI] trigger dropped - the world never became ready: " + triggerKind + "|" + triggerName)
+            Debug.Trace("[ServitudeNet] trigger dropped - the world never became ready: " + triggerKind + "|" + triggerName)
         EndIf
     EndIf
     RegisterForSingleUpdate(10.0)
@@ -1050,10 +1037,9 @@ Function PublishSnapshot()
     ; PETPLAY-AI (0.19.0): правила на питомце - список пула ДО сборки статусов:
     ; CoreBlock читает его на каждой строке правил (правило на питомце -
     ; код "active"; число строк - счётчик лимита MPN_MaxRules). Лимит решает
-    ; ядро, поэтому лимит MP держим равным нашему - иначе его слайдер резал
-    ; бы раньше нашего. [MP PLUGIN SECTION]
+    ; только ядро; слайдер MP с 0.24.2 здесь не трогаем - его держит на 10
+    ; ActivateAIMode. [MP PLUGIN SECTION]
     PublishRulesNow(d)
-    d.MaxActive = MPN_Blocks.MaxRules()
     String sk = MPN_Blocks.Begin()
     If sk == ""
         Return
@@ -1303,7 +1289,7 @@ Function SyncSceneFlag()
     Else
         MPN_Blocks.SceneEnded(False)
     EndIf
-    Debug.Trace("[Petplay AI] scene flag re-synced: " + real)
+    Debug.Trace("[ServitudeNet] scene flag re-synced: " + real)
 EndFunction
 
 ; PETPLAY-AI (0.16.0): ключ "kind|name" идущей сцены по её имени - для
@@ -1377,7 +1363,7 @@ Function TraceSnapshot(String sk)
         + "; actions offered: scene " + canScene + ", errand " + canErrand + ", trick " + canTrick
     If line != lastTrace
         lastTrace = line
-        Debug.Trace("[Petplay AI] owner sees: " + line)
+        Debug.Trace("[ServitudeNet] owner sees: " + line)
     EndIf
 EndFunction
 
@@ -1831,27 +1817,27 @@ EndFunction
 ; "the owner is not around" прямо из открытого MCM - владелец был рядом.
 Function TestNudge()
     If !aiActive
-        Debug.Notification("[Petplay AI] AI mode is off.")
+        Debug.Notification("[ServitudeNet] AI mode is off.")
         Return
     EndIf
     ; PETPLAY-AI (0.23.0): на паузе мода владельцу ничего не идёт
     If MPN_State.IsSuspended()
-        Debug.Notification("[Petplay AI] The mod is suspended.")
+        Debug.Notification("[ServitudeNet] The mod is suspended.")
         Return
     EndIf
     Actor owner = MPN_State.Owner()
     If !owner
-        Debug.Notification("[Petplay AI] You have no owner right now.")
+        Debug.Notification("[ServitudeNet] You have no owner right now.")
         Return
     EndIf
     If NarrationReady(owner) && !owner.IsInCombat() && !PlayerRef.IsInCombat()
         SendInitiativeNudge(owner)
-        Debug.Notification("[Petplay AI] Urge sent - watch the owner.")
+        Debug.Notification("[ServitudeNet] Urge sent - watch the owner.")
         Return
     EndIf
     nudgePending = True
     nudgeArmedRT = Utility.GetCurrentRealTime()
-    Debug.Notification("[Petplay AI] Urge armed - it will arrive once you close this menu.")
+    Debug.Notification("[ServitudeNet] Urge armed - it will arrive once you close this menu.")
 EndFunction
 
 ; ===========================================================================
@@ -1882,7 +1868,7 @@ Bool Function MPN_ArmTrigger(String kind, String name)
     triggerName = name
     triggerPending = True
     triggerArmedRT = Utility.GetCurrentRealTime()
-    Debug.Trace("[Petplay AI] trigger armed: " + kind + "|" + name)
+    Debug.Trace("[ServitudeNet] trigger armed: " + kind + "|" + name)
     Return True
 EndFunction
 

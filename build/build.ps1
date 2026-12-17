@@ -1,4 +1,4 @@
-# MothrasPetplayAI build script.
+# ServitudeNet build script.
 # Builds: Papyrus include environment, patched Petplay scripts, bridge scripts,
 # the esp (via Spriggit), the SkyrimNet layer, and a dist zip.
 #
@@ -17,7 +17,13 @@ param([switch]$CompileOnly)
 $ErrorActionPreference = "Stop"
 
 # --- version (zip name and manifest must stay in step) ---
-$Version = "0.23.7"
+$Version = "0.24.2"
+
+# --- names the player sees: the esp, the archive, the SkyrimNet plugin id (also its folder name) and the Magelight page id
+# (also its folder name). Scripts (MPN_*, plus SN_Furniture), StorageUtil keys and the quest's editor ID keep their names:
+# saves depend on them.
+$ModName = "ServitudeNet"
+$LayerId = "loyt.servitudenet"
 
 # --- paths (edit if you rename folders) ---
 # This script lives in <Workspace>\MothrasPetplayAI\build\ -> workspace is two levels up.
@@ -39,15 +45,20 @@ $Validate   = Join-Path $Root "skyrimnet-devkit-1.1.1\tools\content-validate.exe
 
 $Include    = Join-Path $PSScriptRoot "include"     # headers (never compiled)
 $Src        = Join-Path $PSScriptRoot "src"         # scripts to compile
-$OutScripts = Join-Path $Project "dist\MothrasPetplayAI\Scripts"
-$OutEsp     = Join-Path $Project "dist\MothrasPetplayAI"
-$Layer      = Join-Path $Project "layer\custom.petplay-ai"
-$OutLayer   = Join-Path $Project "dist\MothrasPetplayAI\SKSE\Plugins\SkyrimNet\external\custom.petplay-ai"
+$OutScripts = Join-Path $Project ("dist\" + $ModName + "\Scripts")
+$OutEsp     = Join-Path $Project ("dist\" + $ModName)
+$EspName    = $ModName + ".esp"
+$Layer      = Join-Path $Project ("layer\" + $LayerId)
+$OutLayer   = Join-Path $OutEsp ("SKSE\Plugins\SkyrimNet\external\" + $LayerId)
 $MagelightUi = Join-Path $Project "magelight"   # Data\Magelight\<modId>\ of the events panel
 $OutMagelight = Join-Path $OutEsp "Magelight"
 
 Write-Host "workspace: $Root"
 Write-Host "project:   $Project"
+
+# A clean output folder first: a file of an earlier build whose source is gone (a layer under an
+# old id, a renamed page) must not be zipped a second time beside the new one.
+if (Test-Path $OutEsp) { Remove-Item -Recurse -Force $OutEsp }
 
 foreach ($p in @($Compiler, $Spriggit)) {
     if (-not (Test-Path $p)) { throw "tool not found: $p" }
@@ -95,13 +106,16 @@ if ($LASTEXITCODE -ne 0) { throw "papyrus compilation failed" }
 Write-Host ("compiled: " + (Get-ChildItem $OutScripts -Filter *.pex).Count + " scripts")
 # Magelight.psc is a compile-time header. Its .pex belongs to the Magelight plugin alone: ours must never ship.
 if (Test-Path (Join-Path $OutScripts "Magelight.pex")) { throw "Magelight.pex got compiled - remove it from the output" }
+# The same for the Papyrus Extender header SN_Furniture compiles against (it arrives with the tutorial headers):
+# its .pex belongs to that plugin alone.
+if (Test-Path (Join-Path $OutScripts "PO3_SKSEFunctions.pex")) { throw "PO3_SKSEFunctions.pex got compiled - remove it from the output" }
 if ($CompileOnly) { Write-Host "compile-only: stopping after the Papyrus step"; return }
 
 # --- 3. esp via Spriggit ---
 New-Item -ItemType Directory -Force -Path $OutEsp | Out-Null
-& $Spriggit convert-to-plugin -i (Join-Path $Project "spriggit\PetplayAI") -o (Join-Path $OutEsp "MothrasPetplayAI.esp")
+& $Spriggit convert-to-plugin -i (Join-Path $Project "spriggit\ServitudeNet") -o (Join-Path $OutEsp $EspName)
 if ($LASTEXITCODE -ne 0) { throw "Spriggit failed to build the esp" }
-Write-Host "esp built: $OutEsp\MothrasPetplayAI.esp"
+Write-Host "esp built: $OutEsp\$EspName"
 
 # --- 3b. Magelight UI page (Data\Magelight\<modId>\manifest.json + views) ---
 if (Test-Path $OutMagelight) { Remove-Item -Recurse -Force $OutMagelight }
@@ -123,7 +137,7 @@ if (Test-Path $Validate) {
 }
 
 # --- 5. zip ---
-$Zip = Join-Path $Project ("dist\MothrasPetplayAI-" + $Version + ".zip")
+$Zip = Join-Path $Project ("dist\" + $ModName + "-" + $Version + ".zip")
 if (Test-Path $Zip) { Remove-Item $Zip -Force }
-Compress-Archive -Path (Join-Path $Project "dist\MothrasPetplayAI\*") -DestinationPath $Zip
+Compress-Archive -Path (Join-Path $OutEsp "*") -DestinationPath $Zip
 Write-Host "done: $Zip"

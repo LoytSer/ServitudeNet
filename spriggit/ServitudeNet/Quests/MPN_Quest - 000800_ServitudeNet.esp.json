@@ -1,5 +1,5 @@
 {
-  "FormKey": "000800:MothrasPetplayAI.esp",
+  "FormKey": "000800:ServitudeNet.esp",
   "EditorID": "MPN_Quest",
   "VirtualMachineAdapter": {
     "Scripts": [
@@ -27,7 +27,7 @@
           {
             "MutagenObjectType": "ScriptObjectProperty",
             "Name": "Bridge",
-            "Object": "000800:MothrasPetplayAI.esp"
+            "Object": "000800:ServitudeNet.esp"
           }
         ]
       },
@@ -41,7 +41,7 @@
       {
         "Property": {
           "Name": "",
-          "Object": "000800:MothrasPetplayAI.esp",
+          "Object": "000800:ServitudeNet.esp",
           "Alias": 0
         },
         "Scripts": [
@@ -51,9 +51,13 @@
               {
                 "MutagenObjectType": "ScriptObjectProperty",
                 "Name": "Bridge",
-                "Object": "000800:MothrasPetplayAI.esp"
+                "Object": "000800:ServitudeNet.esp"
               }
             ]
+          },
+          {
+            "Name": "SN_Furniture",
+            "Properties": []
           }
         ]
       }
@@ -61,7 +65,7 @@
   },
   "Name": {
     "TargetLanguage": "English",
-    "Value": "Mothra's Petplay AI"
+    "Value": "ServitudeNet"
   },
   "Flags": [
     "StartGameEnabled"

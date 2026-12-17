@@ -114,7 +114,7 @@ Bool pushAgain = False  ; во время посылки пришла коман
 ; modId в Magelight = папка Data/Magelight/<modId>/. Без "MothrasPetplay" в
 ; имени: проверка инварианта ядра (grep по этой строке) должна быть чистой.
 String Function ModId() Global
-    Return "PetplayAIPanel"
+    Return "ServitudeNet"
 EndFunction
 
 ; Имя view - точно как ключ "views" в manifest.json
@@ -175,7 +175,7 @@ Function SetupSession()
     UnregisterForModEvent("Magelight_JSError")
     If !Installed()
         uiView = 0
-        Debug.Trace("[Petplay AI] UI: Magelight UI is not installed - the panel stays off, settings in the MCM")
+        Debug.Trace("[ServitudeNet] UI: Magelight UI is not installed - the panel stays off, settings in the MCM")
         Return
     EndIf
     RegisterForModEvent("Magelight_JS_mpnCmd", "OnMlCmd")
@@ -187,7 +187,7 @@ Function SetupSession()
     RegisterForModEvent("Magelight_JSError", "OnMlJsError")
     If !Available()
         uiView = 0
-        Debug.Trace("[Petplay AI] UI: Magelight " + Magelight.GetVersionString() + " is installed but unusable (needs 1.3.0 and a ready overlay) - settings in the MCM")
+        Debug.Trace("[ServitudeNet] UI: Magelight " + Magelight.GetVersionString() + " is installed but unusable (needs 1.3.0 and a ready overlay) - settings in the MCM")
         Return
     EndIf
     Setup()
@@ -201,16 +201,16 @@ Int Function Setup()
         Return 0
     EndIf
     If !Magelight.RegisterMod(ModId(), DisplayName())
-        Debug.Trace("[Petplay AI] UI: Magelight refused the mod - " + Magelight.GetLastError(ModId()))
+        Debug.Trace("[ServitudeNet] UI: Magelight refused the mod - " + Magelight.GetLastError(ModId()))
         Return 0
     EndIf
     uiView = Magelight.FindView(ModId(), ViewName())
     If uiView == 0
-        Debug.Trace("[Petplay AI] UI: Magelight has no '" + ViewName() + "' view - " + Magelight.GetLastError(ModId()))
+        Debug.Trace("[ServitudeNet] UI: Magelight has no '" + ViewName() + "' view - " + Magelight.GetLastError(ModId()))
         Return 0
     EndIf
     Bool listening = Magelight.RegisterListener(uiView, "mpnCmd")
-    Debug.Trace("[Petplay AI] UI: Magelight " + Magelight.GetVersionString() + ", view " + uiView + ", listener " + listening)
+    Debug.Trace("[ServitudeNet] UI: Magelight " + Magelight.GetVersionString() + ", view " + uiView + ", listener " + listening)
     PingPage()
     AddLauncher()
     Return uiView
@@ -232,7 +232,7 @@ Function AddLauncher()
         Return
     EndIf
     If !Magelight.SetLauncherEntry(uiView, DisplayName(), "", False, True)
-        Debug.Trace("[Petplay AI] UI: Magelight refused the mod list card - " + Magelight.GetLastError(ModId()))
+        Debug.Trace("[ServitudeNet] UI: Magelight refused the mod list card - " + Magelight.GetLastError(ModId()))
     EndIf
 EndFunction
 
@@ -256,7 +256,7 @@ Event OnKeyDown(Int aiKeyCode)
     If aiKeyCode != boundKey || boundKey <= 0
         Return
     EndIf
-    Debug.Trace("[Petplay AI] UI: hotkey")
+    Debug.Trace("[ServitudeNet] UI: hotkey")
     If uiOpen
         ClosePanel()
         Return
@@ -273,7 +273,7 @@ EndEvent
 
 Function OpenPanel()
     If uiFailed
-        Debug.Notification("[Petplay AI] The events panel failed to load - see the Papyrus log.")
+        Debug.Notification("[ServitudeNet] The events panel failed to load - see the Papyrus log.")
         Return
     EndIf
     If uiView == 0
@@ -281,25 +281,25 @@ Function OpenPanel()
     EndIf
     If uiView == 0
         If !Installed()
-            Debug.Notification("[Petplay AI] The events panel needs Magelight UI - your settings stay in the MCM.")
+            Debug.Notification("[ServitudeNet] The events panel needs Magelight UI - your settings stay in the MCM.")
         Else
-            Debug.Notification("[Petplay AI] Magelight UI is not ready right now - settings stay in the MCM.")
+            Debug.Notification("[ServitudeNet] Magelight UI is not ready right now - settings stay in the MCM.")
         EndIf
         Return
     EndIf
     If Magelight.IsUIModeActive()
         If Magelight.GetUIModeView() != uiView
-            Debug.Notification("[Petplay AI] Another window holds the screen right now.")
+            Debug.Notification("[ServitudeNet] Another window holds the screen right now.")
         EndIf
         Return
     EndIf
     uiOpen = True
     Magelight.ShowView(uiView, True)
     If !Magelight.RequestUIMode(uiView, True)
-        Debug.Trace("[Petplay AI] UI: UI mode refused - " + Magelight.GetLastError(ModId()))
+        Debug.Trace("[ServitudeNet] UI: UI mode refused - " + Magelight.GetLastError(ModId()))
         Magelight.ShowView(uiView, False)
         uiOpen = False
-        Debug.Notification("[Petplay AI] Another window holds the screen right now.")
+        Debug.Notification("[ServitudeNet] Another window holds the screen right now.")
         Return
     EndIf
     ; Окно уже стоит и держит паузу - данные уходят следом: живой список
@@ -310,7 +310,7 @@ Function OpenPanel()
     Magelight.Call(uiView, "mpnOpen", "")
     Float t0 = Utility.GetCurrentRealTime()
     PushState()
-    Debug.Trace("[Petplay AI] UI: open - push " + (Utility.GetCurrentRealTime() - t0) + " s, rows " + sentRows)
+    Debug.Trace("[ServitudeNet] UI: open - push " + (Utility.GetCurrentRealTime() - t0) + " s, rows " + sentRows)
 EndFunction
 
 ; Закрыть панель. Дважды закрыть нельзя: страницу закрывает и кнопка Close
@@ -331,7 +331,7 @@ Function ClosePanel()
         ; полуторы минуты). AI-режим выключен - тик сам выйдет: списков у
         ; владельца всё равно нет.
         RegisterForSingleUpdate(1.0)
-        Debug.Trace("[Petplay AI] UI: close - changed from the panel, the bridge tick rebuilds the lists")
+        Debug.Trace("[ServitudeNet] UI: close - changed from the panel, the bridge tick rebuilds the lists")
     EndIf
 EndFunction
 
@@ -346,7 +346,7 @@ Event OnMlCmd(String asEventName, String asPayload, Float afView, Form akSender)
         Return
     EndIf
     String cmd = SkyrimNetApi.GetJsonString(asPayload, "cmd", "")
-    Debug.Trace("[Petplay AI] UI: cmd " + asPayload)
+    Debug.Trace("[ServitudeNet] UI: cmd " + asPayload)
     If cmd == "close"
         ClosePanel()
         Return
@@ -451,14 +451,14 @@ Event OnMlJsResult(String asEventName, String asResult, Float afView, Form akSen
     If uiView == 0 || afView as Int != uiView
         Return
     EndIf
-    Debug.Trace("[Petplay AI] UI: page answers - " + asResult)
+    Debug.Trace("[ServitudeNet] UI: page answers - " + asResult)
 EndEvent
 
 Event OnMlJsError(String asEventName, String asError, Float afView, Form akSender)
     If uiView == 0 || afView as Int != uiView
         Return
     EndIf
-    Debug.Trace("[Petplay AI] UI: page script error - " + asError)
+    Debug.Trace("[ServitudeNet] UI: page script error - " + asError)
 EndEvent
 
 ; Панель закрыта без нас: Escape или клавиша хоста
@@ -474,7 +474,7 @@ Event OnMlFailed(String asEventName, String asDetail, Float afView, Form akSende
     If uiView == 0 || afView as Int != uiView
         Return
     EndIf
-    Debug.Trace("[Petplay AI] UI: page failed to load (" + asDetail + ") - the panel stays off this session")
+    Debug.Trace("[ServitudeNet] UI: page failed to load (" + asDetail + ") - the panel stays off this session")
     ClosePanel()
     uiFailed = True
 EndEvent
@@ -485,7 +485,7 @@ Event OnMlReady(String asEventName, String asModId, Float afView, Form akSender)
         Return
     EndIf
     uiFailed = False
-    Debug.Trace("[Petplay AI] UI: page ready")
+    Debug.Trace("[ServitudeNet] UI: page ready")
     PingPage()
     If uiOpen
         Magelight.Call(uiView, "mpnOpen", "")

@@ -1,4 +1,4 @@
-// The events panel page (magelight/PetplayAIPanel/views/mpn_panel/index.html) on a fake DOM.
+// The events panel page (magelight/ServitudeNet/views/mpn_panel/index.html) on a fake DOM.
 // Run from the project root:  node build/test_panel.js
 // The page's own script is executed as it is; the mod's records are fed through the same functions Magelight
 // calls (mpnBegin / mpnCore / mpnSeen / mpnOnPet / mpnRows / mpnSet / mpnEnd). Nothing is written: it only prints
@@ -7,7 +7,7 @@
 var fs = require('fs');
 var path = require('path');
 
-var html = fs.readFileSync(path.join(__dirname, '..', 'magelight', 'PetplayAIPanel', 'views', 'mpn_panel', 'index.html'), 'utf8');
+var html = fs.readFileSync(path.join(__dirname, '..', 'magelight', 'ServitudeNet', 'views', 'mpn_panel', 'index.html'), 'utf8');
 var script = html.split('<script>')[1].split('<' + '/script>')[0];
 var SEP = String.fromCharCode(1);
 var SEP2 = String.fromCharCode(2);

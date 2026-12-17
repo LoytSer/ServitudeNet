@@ -4367,8 +4367,10 @@ String Function ApplyDealAI(Int id)
 	If !PetNow()
 		Return "not a pet right now"
 	EndIf
-	If ActiveCount() >= MaxActive && !DealInstant(id)
-		Return "rule limit reached (" + ActiveCount() + "/" + MaxActive + ")"
+	; PETPLAY-AI (0.24.2): предохранитель читает лимит ЯДРА (MPN_MaxRules) -
+	; значение MP с нашим лимитом не связано, в AI-режиме оно стоит на 10
+	If ActiveCount() >= MPN_Blocks.MaxRules() && !DealInstant(id)
+		Return "rule limit reached (" + ActiveCount() + "/" + MPN_Blocks.MaxRules() + ")"
 	EndIf
 	ApplyDeal(id)
 	; PETPLAY-AI: ApplyDeal мог тихо свернуть сделку - DD отказался
@@ -4533,7 +4535,7 @@ String Function MPN_WhyNoDealText()
 	ElseIf why == "a deal talk is already going"
 		Return "you are already talking something over with your pet"
 	ElseIf StringUtil.Find(why, "deal limit reached") == 0
-		Return "rule limit reached (" + ActiveCount() + "/" + MaxActive + ")"
+		Return "rule limit reached (" + ActiveCount() + "/" + MPN_Blocks.MaxRules() + ")"
 	EndIf
 	Return why
 EndFunction

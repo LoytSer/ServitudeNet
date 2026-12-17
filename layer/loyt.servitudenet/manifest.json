@@ -1,0 +1,18 @@
+{
+  "id": "loyt.servitudenet",
+  "type": "bundle",
+  "title": "ServitudeNet",
+  "tagline": "The owner NPC of Mothra's Petplay, decided by the LLM.",
+  "description": "Bridges Mothra's Petplay into SkyrimNet. In AI mode the mod's random rule offers, events and automatic punishments go silent: the owner NPC learns about rules and offenses through events and decides himself - which rule to set (the mod locks the devices), whether and how to punish, or whether to forgive. Also feeds the owner's bond, rank, tone, active rules and the pet's state into his prompts. Also tells SkyrimNet, as a quiet event, when a character is locked into a Devious Devices NG contraption or ZaZ bondage furniture, and when they get out. Requires the patched Mothra's Petplay scripts and the ServitudeNet.esp from this mod.",
+  "author": "loyt",
+  "tags": ["nsfw", "roleplay", "devious-devices", "petplay"],
+  "nsfw": true,
+  "mods": [
+    { "name": "ServitudeNet", "file": "ServitudeNet.esp", "required": true },
+    { "name": "Mothra's Petplay", "file": "MothrasPetplay.esp", "required": true },
+    { "name": "SkyrimNet", "file": "SkyrimNet.dll", "required": true },
+    { "name": "Magelight UI", "file": "Magelight.dll", "required": false }
+  ],
+  "version": "0.24.2",
+  "min_skyrimnet_version": "0.25.0"
+}

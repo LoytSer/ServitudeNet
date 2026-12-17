@@ -202,7 +202,7 @@ Function ExecuteNight(Actor owner)
     If wakeHour >= 24.0
         wakeHour -= 24.0
     EndIf
-    Debug.Trace("[Petplay AI] night on display: setting up a contraption for the night (" + hours as Int + " h)")
+    Debug.Trace("[ServitudeNet] night on display: setting up a contraption for the night (" + hours as Int + " h)")
     Float a = pet.GetAngleZ()
     ObjectReference marker = pet.PlaceAtMe(Game.GetFormFromFile(0x00000034, "Skyrim.esm"), 1, False, True)
     marker.SetPosition(pet.GetPositionX() + 160.0 * Math.Sin(a), pet.GetPositionY() + 160.0 * Math.Cos(a), pet.GetPositionZ())
@@ -340,7 +340,7 @@ Function OnLoadRearm()
         tsVar.SetValue(60.0)
     EndIf
     RegisterForSingleUpdateGameTime(left)
-    Debug.Trace("[Petplay AI] night on display: re-armed after load, " + (left * 60.0) as Int + " min left")
+    Debug.Trace("[ServitudeNet] night on display: re-armed after load, " + (left * 60.0) as Int + " min left")
 EndFunction
 
 ; ===========================================================================

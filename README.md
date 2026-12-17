@@ -1,100 +1,264 @@
 <img width="1312" height="736" alt="ServitudeNetImg" src="https://github.com/user-attachments/assets/39b74e92-fe55-4e06-99d6-fc3bbe91d0ec" />
 
-What this mod is:
+**ServitudeNet — an AI owner for Mothra's Petplay, on SkyrimNet.**  
+*A bridge between submissive-roleplay mods and SkyrimNet: the owner NPC decides, the mod makes it happen.*
 
-Этот мод - агрегатор или мост, который управляет интересными событиями и механиками из сабмиссивных модов (вроде mothra's petplay и submissive lola). Он объединяет все ивенты в определённые группы - Rules, Errands и Scenes, из которых ваш владелец получает возможность выбирать нужные даёт вам гибкую настройку доступных ивентов. 
+`9 owner actions`  ·  `4 event kinds`  ·  `SkyrimNet 0.25+`  ·  `Mothra's Petplay 5.16.2`  ·  `Magelight UI panel`
 
+**Contents:** What this mod is · Purposes of this mod · Requirements · Important · How it works · Tutorial · Getting
+started · Settings · What is taken from Mothra's Petplay · Known bugs · Plans · AI transparency · Credits
 
-Purposes of this mod:
-- integrate submissive mods with skyrimnet
-  Проблема использования таких модов со скайримнет в том, что события мода никак не зависят от того что вы говорите и в каком вы положении. Теперь если дерзить владельцу 
-- make submissive mods work together instead of headbutting each other
-- provide a single interface for settings of those mods
-- provide you, as a player, agency over how big or small do you want prompts to be
+---
 
+## What this mod is
 
-Требования:
-skse
-Скайримнет актуальной версии
-Magelight
-Monthra's petplay 5.16.2 Пока что работает ТОЛЬКО с MP 5.16.2 - качайте тут
-Все требования MP 5.16.2 (Sl, DD, DDNG, Zaz, etc.)
+ServitudeNet is an aggregator, or a bridge: it takes the events and mechanics of submissive-roleplay mods — Mothra's
+Petplay today, Submissive Lola later — and hands them to one owner NPC, played by SkyrimNet.
 
+The events are sorted into groups the owner thinks in: **Rules**, **Scenes**, **Errands** and **Tricks**. In play the
+owner chooses from them, and you get flexible control over which events exist for the owner at all.
 
-Важно:
-Это бета
-Проверялось только на версии игры N
-Не проверялось в связке со следующими опциональными модами MP (Public whore, Inari's ears, private needs, MME)
-Если у вас не установлен какой-то из опциональных модов (как например MME или MNC, то эти ивенты просто не будут видны в нашем моде и это норм)
-На данный момент с точки зрения ролеплея это консентный петплей
-ServitudeNet перезаписывает настройки mcm MP
-Не нужно менять настройки из mcm mp. Если что-то меняете там, то может servitude вести себя не так, как задумано. Чтобы вернуть настройки в нужное состояние кликайте по reapply ai mode в нашей панели.
+In short: Mothra's Petplay does not decide anything on its own. The owner does.
 
-Как это работает:
+## Purposes of this mod
 
-Кратко - когда владельцу шлются nudge. Что владелец может выбирать ивенты и без nudge. Владельцу обычно доступны больше ивентов чем у него в промпте, но скорее всего сам он тыкнет именно 
+- **Integrate submissive mods with SkyrimNet.** On its own, such a mod's events have nothing to do with what you say or
+  what your position is. Now being rude to your owner is answered by the owner — with a rule, a punishment or a reward,
+  as they see fit.
+- **Make submissive mods work together**, instead of headbutting each other.
+- **Provide a single interface** for the settings of those mods.
+- **Give you, the player, agency** over how big or small you want the prompts to be.
 
-Промпт владельца для ролеплея - номер
-Промпт для стражи - номер
-Промпт технический - номер
+## Requirements
 
-Стоит отметить, что нейросети часто боятся что-то инициировать. Я попробовал решить это через nudge owner, но понимайте что вам также стоит пробовать разные нейросети для отыгрыша
+|  |  |
+| --- | --- |
+| __Required__ | SKSE · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with (**[TODO: download link]**) · everything Mothra's Petplay 5.16.2 needs (SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
+| __For the settings panel__ | Magelight UI 1.3.0 or newer. Without it the mod runs on its defaults and can only be switched on and off in the MCM |
+| __Optional__ | Devious Devices: Contraptions — the scene *A night on display* · More Nasty Critters — the errand *Breeding* · Milk Mod Economy — the rule *Lactacid* · powerofthree's Papyrus Extender — to recognise ZaZ bondage furniture (Devious Devices contraptions are reported without it). Without the mod an event needs, the event is simply not shown, and that is normal |
 
-Обучение:
+## Important
 
-Что такое event, rule, errand, deal, scope. Что значит что правило не попало в скоуп. Почему оно может не попасть в скоуп. Что значит правило заблокировано. Почему оно может быть заблокировано. Что такое what owner sees. Как настраивать what owner sees.
+- **This is a beta.**
+- Tested on one game version only: Skyrim AE 1.6.1170.
+- Not tested together with these optional Mothra's Petplay mods: Public Whore, Inari's Ears, Private Needs, Milk Mod
+  Economy.
+- For now this is consensual petplay, as far as the roleplay goes.
+- **ServitudeNet takes over the settings of Mothra's Petplay.** While the AI owner is on, do not change anything in
+  Mothra's Petplay's own MCM — the mod may then behave not as intended. If you did, or something looks off, press
+  **Re-apply AI mode** (MCM → ServitudeNet). The settings you are meant to touch are on the panel.
 
-Некоторые events из MP могут быть не совместимы с модами изменяющими локации (например a stay at the inn скорее всего упадёт в не-ванильной таверне). Однако это учтено и в случае фейла старта ивента он навсегда скрывается в этой локации (можно перевключить вручную)
-Также в моде присутствует также маленький собственный плагин, который создаёт сайлент ивенты когда игрок оказывается заперт в contraption (DD, DDNG или Zaz)
+## How it works
 
-Как начать:
+__Short version.__ The owner is told what is going on — a rule is broken, an errand is done, the pet asks for
+attention — and from time to time the owner gets a nudge (an "urge") to do something new. Everything the owner decides
+happens through the owner's actions. The owner can also pick an event with no nudge at all.
 
-- через диалог выбрать владельца MP (в дальнейшем будет без такой привязки)
-- включить интерфейс magelight (по кнопке в нашем mcm)
-- включить ai owner takes control (или как он там)
-- настроить под ваши нужды (make sure you disable events that are not for your preference)
-- играть
-  
-Настройки:
+The lists in the owner's prompt are a sample. Usually more events are available to the owner than are written there,
+but most likely the owner will reach for exactly what is written.
 
-что за что отвечает.
-Основная страница magelight
-Страница MP: вкладка настроек, вкладка ивентов
+__The prompts__ (by the number their files start with): **345** and **350** — the owner's roleplay prompts (how the owner
+keeps the pet, and the live picture: bond, rules on the pet, a pending offense, the lists); **355** — the prompt for
+guards; **665** — the technical one (what the actions are for).
 
+Worth knowing: neural networks are often afraid to initiate anything. I tried to solve it with the owner nudge, but
+understand that you should also try different models for the roleplay.
 
-Что берётся из MP:
-- механика законов (с отдельным промптом для стражи)
-- большинство deals (стали rules)
-- большинство сцен
-- те сцены где это было возможно сделаны через свободный диалог скайримнет
-- свободное повествование при использовании pet bowl
+### The owner's actions
 
-Известные баги:
-- в ивенте time in pillory не работает adjust timescale
-  
-Планы на 1 патч:
+| Action | What it does |
+| --- | --- |
+| __ServitudeNetRule__ | Sets a standing rule for a stretch of time, usually twelve hours: a gag, a hood, shackles, a rule of dress or of food; a few set an ongoing task. The mod locks the device or starts the task; the owner's words say what it is |
+| __ServitudeNetCompleteRule__ | Closes a rule that has run out: the devices come off, the pet gets a small reward, the bond grows |
+| __ServitudeNetEndRule__ | Ends a running rule by the owner's own decision: the devices come off, nothing is held against the pet |
+| __ServitudeNetScene__ | Starts a scene from the owner's scene list. It begins in the place and at the time its description names; until then the owner says where you two are going. One scene at a time |
+| __ServitudeNetErrand__ | Sends the pet on an errand. It runs its course without the owner, and the pet comes back to report. One errand at a time |
+| __ServitudeNetTrick__ | Has the pet do a trick right now |
+| __ServitudeNetPunishPet__ | Carries out a punishment: the bond drops by the amount the owner chooses, and optionally a share of the pet's gold is taken |
+| __ServitudeNetForgive__ | Clears a pending offense without punishment |
+| __ServitudeNetAdjustBond__ | A quiet small judgment: the bond shifts a little and the reason is remembered. At most once every few hours |
 
-- отделение лимита правил этого мода от лимита deals в MP
-- отделение adjust timescale этого мода от MP
-- выбор владельца в нашем моде
-- собственная механика bond с отдельной настройкой
-- возможность отключения механики законов и регистрации MP
-- ошейник настраивается нашим модом
-- решения нелогичных правил (правила, которые по логике являются заданиями или мгновенными действиями)
+Only the owner can use them, never in combat.
 
-Планы на дальнейшие патчи:
-- MP перестаёт быть hard requierement
-- развитие механик punishment и reward
-- очень много попыток сделать всё логичнее
-- интеграция с submissive lola
-- интеграция с аддонами к submissive lola
-- возможно интеграция с binding
-- собственные ивенты и механики
-- я планирую отложить покрытие MP 7+ на потом, потому что сейчас он находится в активной стадии разработки
+### What the owner is told
 
-Ai transparency:
+From the game, with no words on your screen:
 
-Весь код был написан глм, я принимал дизайнерские решения по механикам и настройкам.
+- __An offense__ is waiting for the owner's decision — punish, forgive, or speak and let it hang. Nothing happens until
+  the owner decides.
+- __A rule is being broken.__ The first time it calls for a remark; if it goes on or happens again, for a reprimand and a
+  punishment. The rule itself stays in force until it runs out.
+- __A rule has run out.__ The devices stay on until the owner frees the pet.
+- __An errand is done__ and the pet is back.
+- __The pet asks__ for time together, for an errand or for a task.
+- __The court:__ whether the pet is registered in the hold yet, when a pledge to the Jarl is due, and how the visit went.
+- __Bondage furniture.__ When a character is locked into a Devious Devices NG contraption, or you into a ZaZ device, a
+  quiet event says so — and says when they get out.
 
-Важные упоминания
-Авторы скайримнет, мп, сабмиссив лола, глм
+Guards get the pet laws of the hold you are in.
+
+### What Mothra's Petplay stops doing
+
+While the AI owner is on, Mothra's Petplay's random rule offers, random events and automatic punishments are silent.
+Its ready-made story lines are not shown either: what they had to say reaches the owner instead, and the owner puts it in
+their own words.
+
+Mothra's Petplay still does on its own: choosing the owner through its own dialogue, the arrest and jail flow, the
+dialogue lines inside its scenes, and a few topics the pet starts (begging for food or clothes, for example).
+
+## Tutorial
+
+### Events
+
+An event is anything the owner can do with the pet through the mod. There are four kinds:
+
+| Kind | What it is | Examples | Action |
+| --- | --- | --- | --- |
+| __Rule__ | A standing order for a stretch of time | *Gag*, *Naked in town* | ServitudeNetRule |
+| __Scene__ | An occasion that takes time: hours on display, a day in the city, a visit to the court | *Time in the Kennel*, *Meeting with the Jarl* | ServitudeNetScene |
+| __Errand__ | A small job the pet goes off to do alone and reports back from | *Delivery*, *Fetch*, *Breeding* | ServitudeNetErrand |
+| __Trick__ | A one-off act, over at once | *Solo show* | ServitudeNetTrick |
+
+In Mothra's Petplay's terms: its deals are the rules, its pet quests are the errands. The owner never sees the word
+"deal".
+
+### Scope
+
+Every event of the owner is in one of three states. On the panel the colour shows it.
+
+- __In the owner's lists__ (green): the event is in the owner's prompt.
+- __Not drawn this time__ (yellow): available, but the sample left it out this time. The owner can still use it.
+- __Blocked__ (red): not in the prompt. If the owner calls it anyway, the answer is a refusal that says why — whether
+  it may come later or is out of the question here.
+
+An event is blocked when it mechanically cannot start here and now (a scene in the wrong place or at the wrong hour),
+when it makes no sense where you are (an errand in the wild), while another scene or errand is running, in a dungeon,
+during a cooldown, or when the limit of rules is reached. Most blocks lift by themselves; the card of the event says
+which kind you are looking at.
+
+### Failed scenes
+
+Some scenes of Mothra's Petplay may be incompatible with mods that change locations: *A stay at the inn*, for example,
+will most likely fail in a non-vanilla tavern. This is accounted for. If a scene dies at start, it is switched off for
+that place for good — open its card and press __Try again here__, or press __Re-enable all failed scenes__ on Core.
+
+### What the owner sees
+
+__What the owner sees__ is a view on Core that shows the same lists the prompt gets, with the counts. You tune them
+with:
+
+- __The owner sees at most__ — how many events of each list go into the prompt.
+- __Show owner at least 1 event from each group if able__.
+- __Don't repeat past__ — how many recent events the lists avoid.
+- __Enabled__ and __Cooldown__ on the card of each event.
+- __Redraw the sample__.
+
+### Own content
+
+The mod has a small core of its own, with one scene so far: __A night on display__. The owner has their own contraption
+set up in an inn's common room and leaves the pet locked on it until morning. It needs Devious Devices: Contraptions;
+without it the scene is not offered.
+
+## Getting started
+
+1. __Install.__ Install the archive with a mod manager. It is shaped like a `Data` folder: the esp `ServitudeNet.esp`
+   (place it after Mothra's Petplay), `Scripts` (the mod's own scripts and six patched scripts of Mothra's
+   Petplay — ServitudeNet must win this conflict), the SkyrimNet plugin in
+   `SKSE/Plugins/SkyrimNet/external/loyt.servitudenet`, and the panel page in `Magelight/ServitudeNet`.
+2. SkyrimNet picks the plugin up by itself. Its actions are the nine `ServitudeNet…` ones.
+3. Choose your owner through Mothra's Petplay's own dialogue. (Later there will be a way without this step.)
+4. Press __Pause/Break__ — or open Magelight UI's mod list and pick ServitudeNet — and switch __Owner decided by AI__ on.
+   The same switch is in the MCM.
+5. Look through __Mothra's Petplay → Events__ and switch off the events that are not to your taste.
+6. Play.
+
+## Settings
+
+The panel is where the settings live. It opens on __Pause/Break__ by default; change the key in MCM → ServitudeNet →
+__Events panel key__. The game is paused while the panel is open, and the lists catch up when you close it. Numbers are
+typed on the keyboard. Where 0 means something of its own, the field says so ("0 to disable", "0 = no rules").
+
+### Core
+
+|  |  |
+| --- | --- |
+| __Owner decided by AI__ | The main switch. Off — Mothra's Petplay works as without ServitudeNet, with its own settings back |
+| __Suspend the mod__ | On hold while on: nothing starts, the owner is told nothing. What already runs (a scene, an errand) plays out. Mothra's Petplay's laws are all allowed meanwhile and come back with the switch off. SkyrimNet's own switches for the actions are not touched |
+| __Bond__ | The owner's bond as Mothra's Petplay counts it, beside the owner's name |
+| __The owner sees at most__ | How many events of each list go into the prompt (1–20) |
+| __Show owner at least 1 event from each group if able__ | One event of each group is guaranteed a place in the lists |
+| __Owner initiative: an urge every__ | How often the owner feels like doing something new with the pet, in game hours. 0 to disable |
+| __Active rules__ | The rules standing on the pet, with their status |
+| __Block all events in dungeons__ | Nothing begins between the owner and the pet in a dungeon |
+| __Town events need a town or a home__ | Town events are blocked when you are neither in a town nor in a home |
+| __Don't repeat past__ | How many recent events the lists avoid. 0 to disable |
+| __Maximum rules__ | The mod's own limit of rules on the pet at once. 0 = no rules |
+| __Global cooldown__ | After any of the owner's events nothing new begins for this many game hours (a scene counts from its end). 0 to disable |
+| __What the owner sees__ | The same lists the prompt gets |
+| __Redraw the sample__ | Draws the lists anew |
+| __Re-enable all failed scenes__ | Switches on every scene that failed at start somewhere |
+| __Ask the mod again__ | Asks the mod for fresh data |
+
+### Mothra's Petplay
+
+- __Events__ — the events of Mothra's Petplay as tiles, by kind: Rules, Scenes, Errands, Tricks. A tile shows the state
+  by colour. The card of an event has its description, where it starts, its status, __Enabled__, __Cooldown__ (days;
+  0 to disable), __Try again here__ for a scene that failed in this place, and __Trigger now__ (debug: asks the owner
+  to start this event here and now).
+- __Settings__ — the settings of Mothra's Petplay that shape how its events play out. They edit the same values as its
+  own MCM: Narration, Waiting, Time in the pillory, Reward after an event, Walkies, Registration, Laws.
+
+### Own Events
+
+The core's own scene, __A night on display__, under Scenes.
+
+### MCM
+
+One page, ServitudeNet → AI Owner: Owner decided by AI · SkyrimNet version · Mothra's Petplay installed · Bridge
+script · Re-apply AI mode · Simulate an offense (debug) · Nudge the owner now (debug) · Clear pending offense (debug) ·
+Events panel key.
+
+## What is taken from Mothra's Petplay
+
+- The __laws__ mechanic — with a separate prompt for guards.
+- __Most of the deals__ — they became rules.
+- __Most of the scenes.__ The visit to the Jarl's court is one of them: *Meeting with the Jarl*.
+- Where it was possible, those scenes go through __SkyrimNet's free dialogue__: the mod speaks with the owner's voice,
+  not with ready-made lines.
+- __Free narration__ when the pet eats from the pet bowl.
+- The __pet quests__ became errands; a few one-off acts became tricks.
+
+## Known bugs
+
+- *Time in the pillory*: Adjusted timescale does not work.
+
+## Plans for the next patch
+
+- Separate this mod's Adjusted timescale from Mothra's Petplay.
+- Choosing the owner in this mod.
+- A bond mechanic of the mod's own, with its own settings.
+- A way to switch off the laws mechanic and the registration.
+- The collar, configured by this mod.
+- A solution for the illogical rules — the ones that are really errands or instant actions.
+
+## Plans for later patches
+
+- Mothra's Petplay stops being a hard requirement.
+- Development of the punishment and reward mechanics.
+- A great many attempts to make everything more logical.
+- Integration with Submissive Lola.
+- Integration with the add-ons of Submissive Lola.
+- Possibly integration with Binding.
+- Events and mechanics of the mod's own.
+- Support of Mothra's Petplay 7+ is postponed for now: it is in active development.
+
+## AI transparency
+
+All of the code was written by GLM. I made the design decisions on the mechanics and the settings.
+
+## Credits
+
+- __SkyrimNet__ — this mod is built on it.
+- __Mothra's Petplay__ — the mod bridged here; most of its content is used as is.
+- __Submissive Lola__ — a planned second source.
+- __GLM__ — wrote the code.

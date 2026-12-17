@@ -28,7 +28,7 @@ Event OnConfigInit()
     If Bridge
         Bridge.OnGameLoaded()
     Else
-        Debug.Trace("[Petplay AI] MPN_MCM: property Bridge is not bound - reinstall the mod, its esp/Scripts must win over Petplay")
+        Debug.Trace("[ServitudeNet] MPN_MCM: property Bridge is not bound - reinstall the mod, its esp/Scripts must win over Petplay")
     EndIf
 EndEvent
 
@@ -55,18 +55,18 @@ Function MPN_EnsurePages()
     ModName = "ServitudeNet"
     Pages = new String[1]
     Pages[0] = "AI Owner"
-    Debug.Trace("[Petplay AI] MCM pages ensured on load")
+    Debug.Trace("[ServitudeNet] MCM pages ensured on load")
 EndFunction
 
 Event OnVersionUpdate(Int a_version)
     If a_version >= 2
-        Debug.Trace("[Petplay AI] MCM updated to v" + a_version + " - pages rebuilt")
+        Debug.Trace("[ServitudeNet] MCM updated to v" + a_version + " - pages rebuilt")
     EndIf
     If a_version >= 3
-        Debug.Trace("[Petplay AI] MCM updated to v" + a_version + " - the mod is named ServitudeNet in the mod list")
+        Debug.Trace("[ServitudeNet] MCM updated to v" + a_version + " - the mod is named ServitudeNet in the mod list")
     EndIf
     If a_version >= 4
-        Debug.Trace("[Petplay AI] MCM updated to v" + a_version + " - one page: the settings live on the Magelight panel")
+        Debug.Trace("[ServitudeNet] MCM updated to v" + a_version + " - one page: the settings live on the Magelight panel")
     EndIf
 EndEvent
 
@@ -132,7 +132,7 @@ Event OnOptionSelect(Int a_option)
     ElseIf a_option == oidReapply
         If MPN_State.IsOn()
             Bridge.ActivateAIMode(True)
-            Debug.Notification("[Petplay AI] Re-applied.")
+            Debug.Notification("[ServitudeNet] Re-applied.")
         EndIf
     ElseIf a_option == oidTestOffense
         If MPN_State.IsOn() && Bridge
@@ -155,7 +155,7 @@ Event OnOptionSelect(Int a_option)
         If d
             d.PunishPending = False
         EndIf
-        Debug.Notification("[Petplay AI] Pending offense cleared - the owner is free to take initiative again.")
+        Debug.Notification("[ServitudeNet] Pending offense cleared - the owner is free to take initiative again.")
         ForcePageReset()
     EndIf
 EndEvent

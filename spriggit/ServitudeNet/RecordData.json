@@ -3,7 +3,7 @@
     "PackageName": "Spriggit.Json.Skyrim",
     "Version": "0.40.1"
   },
-  "ModKey": "MothrasPetplayAI.esp",
+  "ModKey": "ServitudeNet.esp",
   "GameRelease": "SkyrimSE",
   "ModHeader": {
     "Flags": [
