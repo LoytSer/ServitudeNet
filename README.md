@@ -41,9 +41,9 @@ In short: your chosen owner now decides what happens and when — not on random 
 
 |  |  |
 | --- | --- |
-| __Required__ | SKSE · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with so far (<https://www.loverslab.com/files/file/52820-mothras-pets-and-owners-follower-survival-devious-enhancement/> — the old Petplay and its description are still there). Not the 7.x.x: that is a full rebuild under another name, *Mothra's Pets and Owners*! You also need everything Mothra's Petplay 5.16.2 needs (SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
+| __Required__ | SKSE · powerofthree's Papyrus Extender · SkyrimNet 0.25.0 or newer · Mothra's Petplay **5.16.2** — the only version this works with so far (<https://www.loverslab.com/files/file/52820-mothras-pets-and-owners-follower-survival-devious-enhancement/> — the old Petplay and its description are still there). Not the 7.x.x: that is a full rebuild under another name, *Mothra's Pets and Owners*! You also need everything Mothra's Petplay 5.16.2 needs (SexLab, SLO Aroused NG, Devious Devices / DD NG, ZaZ, PapyrusUtil, SkyUI and so on) |
 | __For the settings panel__ | Magelight UI 1.3.0 or newer. Very much recommended! Without it the mod runs on its defaults and can only be switched on and off in the MCM |
-| __Optional__ | Devious Devices: Contraptions — the scene *A night on display* · More Nasty Critters — the errand *Breeding* · Milk Mod Economy — the rule *Lactacid* · powerofthree's Papyrus Extender — to recognise ZaZ bondage furniture (Devious Devices contraptions are reported without it). Without the mod an event needs, the event is simply not shown, and that is normal |
+| __Optional__ | Devious Devices: Contraptions — the scene *A night on display* · More Nasty Critters — the errand *Breeding* · Milk Mod Economy — the rule *Lactacid*. Without the mod an event needs, the event is simply not shown, and that is normal |
 
 ## Important
 
@@ -127,7 +127,7 @@ which kind you are looking at. The events for the owner lists are redrawn automa
 __What the owner sees__ is a view on Core that shows the same lists the prompt gets, with the counts. You tune them
 with:
 
-- __The owner sees at most__ — how many events of each list go into the prompt.
+- __The owner sees at most__ — how many events go into the owner's lists in total.
 - __Show owner at least 1 event from each group if able__.
 - __Don't repeat past__ — how many recent events the lists avoid.
 - __Enabled__ and __Cooldown__ on the card of each event.
@@ -188,7 +188,7 @@ typed on the keyboard.
 | __Owner decided by AI__ | The main switch. Off — Mothra's Petplay works as without ServitudeNet, with its own settings back |
 | __Suspend the mod__ | On hold while on: nothing starts, the owner is told nothing. What already runs (a scene, an errand) plays out. Mothra's Petplay's laws are all allowed meanwhile and come back with the switch off. SkyrimNet's own switches for the actions are not touched |
 | __Bond__ | The owner's bond as Mothra's Petplay counts it, beside the owner's name |
-| __The owner sees at most__ | How many events of each list go into the prompt (1–20) |
+| __The owner sees at most__ | How many events go into the owner's lists in total (1–20) |
 | __Show owner at least 1 event from each group if able__ | One event of each group is guaranteed a place in the lists |
 | __Owner initiative: an urge every__ | How often the owner feels like doing something new with the pet, in game hours. 0 to disable |
 | __Active rules__ | The rules standing on the pet, with their status |

@@ -17,7 +17,7 @@ param([switch]$CompileOnly)
 $ErrorActionPreference = "Stop"
 
 # --- version (zip name and manifest must stay in step) ---
-$Version = "0.24.2"
+$Version = "0.24.4"
 
 # --- names the player sees: the esp, the archive, the SkyrimNet plugin id (also its folder name) and the Magelight page id
 # (also its folder name). Scripts (MPN_*, plus SN_Furniture), StorageUtil keys and the quest's editor ID keep their names:

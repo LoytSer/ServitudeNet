@@ -115,7 +115,7 @@ EndFunction
 Function SendAIEvent(Bool enabled, Actor akOwner, Actor akPet) Global
     String text = "ServitudeNet control disabled: the mod's own scripts decide again."
     If enabled
-        text = "ServitudeNet control enabled: the owner now decides rules and punishments himself, in his own words."
+        text = "ServitudeNet control enabled: the owner now decides rules and punishments in their own words."
     EndIf
     SkyrimNetApi.RegisterEvent(TypeAI(), text, akOwner, akPet)
 EndFunction

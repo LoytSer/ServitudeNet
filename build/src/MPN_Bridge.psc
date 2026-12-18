@@ -1146,13 +1146,26 @@ Function PublishSnapshot()
     ; PETPLAY-AI (0.23.0): зеркало паузы - на актуального владельца (условие
     ; "MPN_Suspend == 0" в действиях слоя; см. MirrorSuspend)
     MirrorSuspend(owner)
-    ; прилипчивая выборка N из доступных (ключи "kind|name")
-    String[] sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), offerN)
+    ; PETPLAY-AI (0.24.4): строка двора ("Meeting with the Jarl") стоит вне
+    ; выборки - доступная, она сразу в списках. Теперь она занимает одно из
+    ; N мест владельца: "The owner sees at most" считают и её (решение
+    ; пользователя, вариант B). Блокнутая места не занимает
+    Bool courtIn = MPN_Blocks.StState(MPN_Blocks.FindRow("scene", "Meeting with the Jarl", sk)) == "scope"
+    Int takeN = offerN
+    If courtIn
+        takeN = offerN - 1
+    EndIf
+    ; прилипчивая выборка из доступных (ключи "kind|name") - на случайные
+    ; ивенты остаётся takeN мест (0 = в списках одна строка двора)
+    String[] sample = Utility.CreateStringArray(0)
+    If takeN > 0
+        sample = SampleSticky(MPN_Blocks.AvailKeys("", sk), ReadSampleList("MPN_SampleAll"), takeN)
+    EndIf
     ; PETPLAY-AI (0.20.2): гарантия «хотя бы одна сцена» (0.11.0, всегда
     ; включена и в панели не видна) заменена настройкой ядра MPN_OnePerGroup
     ; (тумблер Core) - OnePerGroup: хоть один ивент каждой группы
     If StorageUtil.GetIntValue(None, "MPN_OnePerGroup", 1) == 1
-        sample = OnePerGroup(sample, sk, offerN)
+        sample = OnePerGroup(sample, sk, takeN, courtIn)
     EndIf
     WriteSampleList("MPN_SampleAll", sample)
     ; доступенные из выборки - "scope", остальные доступные - "hidden"
@@ -1516,7 +1529,10 @@ EndFunction
 ; Заменили гарантию «хотя бы одна сцена» (0.11.0) - она была всегда включена
 ; и в панели не видна. Прилипчивость: вставленный ивент записывается в прошлую
 ; выборку, поэтому SampleSticky его не перетасовывает.
-String[] Function OnePerGroup(String[] sample, String sk, Int offerN)
+; PETPLAY-AI (0.24.4): seats - мест в выборке (лимит без строки двора,
+; когда та стоит в списках); courtIn - строка двора в списках: группу
+; scene уже представляет она, в подсчёт способных групп та не входит.
+String[] Function OnePerGroup(String[] sample, String sk, Int seats, Bool courtIn)
     String[] kinds = Utility.CreateStringArray(4)
     kinds[0] = "rule"
     kinds[1] = "scene"
@@ -1526,20 +1542,20 @@ String[] Function OnePerGroup(String[] sample, String sk, Int offerN)
     Int able = 0
     Int c = 0
     While c < 4
-        If MPN_Blocks.AvailKeys(kinds[c], sk).Length > 0
+        If !(courtIn && kinds[c] == "scene") && MPN_Blocks.AvailKeys(kinds[c], sk).Length > 0
             able += 1
         EndIf
         c += 1
     EndWhile
     ; групп больше, чем мест в выборке, или выборка пуста - правило не действует
-    If able == 0 || able > offerN || sample.Length == 0
+    If able == 0 || able > seats || sample.Length == 0
         Return sample
     EndIf
     c = 0
     While c < 4
         String k = kinds[c]
         String[] av = MPN_Blocks.AvailKeys(k, sk)
-        If av.Length > 0 && CountKind(sample, k) == 0
+        If av.Length > 0 && !(courtIn && k == "scene") && CountKind(sample, k) == 0
             ; позиции, чей вид встречается больше одного раза - их можно уступить
             Int spare = 0
             Int i = 0

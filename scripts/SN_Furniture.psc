@@ -10,8 +10,7 @@ Scriptname SN_Furniture extends ReferenceAlias
 
 bool skyrimNetReady = false
 
-; Resolved by editor id on every game load. None when powerofthree's Papyrus Extender or ZaZ
-; Animation Pack is not installed.
+; Resolved by editor id on every game load. None when ZaZ Animation Pack is not installed.
 Keyword zapFurnitureKeyword
 
 ; Player-side furniture bookkeeping. DD NG's own StorageUtil bookkeeping covers every actor;
@@ -40,17 +39,14 @@ Function OnGameLoaded()
     ; nothing else observable: no script, no mod event. Resolving the keyword by editor id
     ; keeps ZaZAnimationPack.esm off the plugin's master list - when the pack is absent the
     ; lookup returns None and ZAP furniture simply is not reported.
-    ; The lookup is a native of powerofthree's Papyrus Extender (po3_PapyrusExtender.dll). A
-    ; native whose plugin is missing cannot bind, so the call is guarded: without the plugin
-    ; ZAP furniture is not reported, and the DD NG contraptions still are.
-    if SKSE.GetPluginVersion("po3_PapyrusExtender") > 0
-        zapFurnitureKeyword = PO3_SKSEFunctions.GetFormFromEditorID("zbfFurniture") as Keyword
-        if zapFurnitureKeyword == None
-            Debug.Trace("[ServitudeNet] furniture: Keyword zbfFurniture not found; ZaZ furniture is not reported")
-        endif
-    else
-        zapFurnitureKeyword = None
-        Debug.Trace("[ServitudeNet] furniture: powerofthree's Papyrus Extender is not installed; ZaZ furniture is not reported")
+    ; The lookup is a native of powerofthree's Papyrus Extender, which is a requirement, so
+    ; the call is not guarded. (An earlier guard asked SKSE.GetPluginVersion for the file name
+    ; "po3_PapyrusExtender"; that lookup compares the name a plugin declares about itself -
+    ; "powerofthree's Papyrus Extender" in skse64.log - so it never matched while the
+    ; extender was installed, and ZAP furniture was never reported.)
+    zapFurnitureKeyword = PO3_SKSEFunctions.GetFormFromEditorID("zbfFurniture") as Keyword
+    if zapFurnitureKeyword == None
+        Debug.Trace("[ServitudeNet] furniture: Keyword zbfFurniture not found - no ZaZ Animation Pack, or powerofthree's Papyrus Extender is missing; ZaZ furniture is not reported")
     endif
     ; Adopt the live furniture state instead of trusting variables saved with an older save, so
     ; a load never emits a phantom "gets out of" event. A furniture occupied before the load is

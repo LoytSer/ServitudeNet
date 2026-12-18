@@ -104,7 +104,7 @@ function push(gen, rows, ai, cdGlobal, maxRules, onPet, story, sets, suspend, bo
 }
 function endLog() {
   for (var i = logs.length - 1; i >= 0; i--) {
-    if (logs[i].indexOf('[Petplay AI] page: end') === 0) { return logs[i]; }
+    if (logs[i].indexOf('[ServitudeNet] page: end') === 0) { return logs[i]; }
   }
   return '';
 }
