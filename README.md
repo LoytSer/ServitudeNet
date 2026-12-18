@@ -70,7 +70,7 @@ keeps the pet, and the live picture: bond, rules on the pet, a pending offense, 
 guards; **665** — the technical one (what the actions are for).
 
 Worth knowing: AI is often afraid to initiate anything. I tried to solve it with the owner nudge, but
-understand that you should also try different models for the roleplay. I've tested this with `deepseek/deepseek-v4.1-flash` for dialogue and `deepseek/deepseek-v3.2` for Action evaluation and it works better than expected.
+understand that you should also try different models for the roleplay. I've tested this with `deepseek/deepseek-v4.1-flash` for dialogue and `google/gemma-4-31b-it` for Action evaluation and it works better than expected.
 
 ### The owner's actions
 
