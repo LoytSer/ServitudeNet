@@ -1,7 +1,15 @@
 Scriptname MPN_Scenes extends Quest
 {Собственные ивенты ядра - сцены, которых нет ни в одном плагине. Первая:
-"A night on display" (0.13.0; до этого жила в MPN_Bridge авто-спасом
-инн-сцены Mothra's Petplay).
+"A time on display" (0.13.0; до этого жила в MPN_Bridge авто-спасом
+инн-сцены Mothra's Petplay). PETPLAY-AI (0.40.0): до 0.40.0 звалась "A night
+on display" (перенос настроек и истории со старого имени - мост,
+PublishSnapshot). Сцена идёт до 8:00 следующего дня, но не дольше 8 часов
+(ExecuteNight): начатая вечером - до утра, начатая днём - просто восемь
+часов и может кончиться засветло. Поэтому в имени и текстах для владельца
+нет ни "night", ни "until morning" (слово пользователя 24.12.2026).
+PETPLAY-AI (0.40.2): перед посадкой питомец раздет - всё, кроме девайсов Devious
+Devices; тяжёлый бондаж снят на время сцены и возвращается после неё, если срок
+правила ещё идёт (StripPet, SN_Rules.HideHeavy / UnhideHeavy).
 
 ИНВАРИАНТ ЯДРА (0.13.0): этот скрипт НЕ ссылается на pc_/pp_/ppc_* и на
 формы MothrasPetplay.esp. Ядро говорит с миром через ванильные формы
@@ -14,11 +22,12 @@ Skyrim.esm, StorageUtil-ключи (ABI ядра: MPN_Barred, MPN_Hist; о со�
 строка "name|tags|code|text" - теги и код блока сообщает здесь, а правила
 данжа и смысла, статусы и скоуп решает ядро. С 0.16.0 ночь - СЦЕНА для ядра:
 SceneBegan в начале ночи (до утра не начинается ничего), SceneEnded(True)
-утром - кулдауны сцены отсчитываются с её конца. С 0.17.0 "A night on
-display" обозначена как SCENE всюду, где её видят владелец и игрок (решение
+в конце сцены - кулдауны сцены отсчитываются с её конца. С 0.17.0 сцена
+(тогда - "A night on display") обозначена как SCENE всюду, где её видят владелец и игрок (решение
 пользователя: все ивенты мода делятся на scenes, rules и errands): в промпте
 она стоит в списке "Scenes you can start right now", в панели - в группе
-Scenes вкладки Own Events. PETPLAY-AI (0.18.0): отдельного действия больше
+Scenes вкладки ServitudeNet Events (до 0.38.0 - Own Events). PETPLAY-AI
+(0.18.0): отдельного действия больше
 нет - все сцены всех источников лежат в одном массиве вида "scene" и
 стартуют действием ServitudeNetScene через маршрутизатор моста
 (MPN_Bridge.StartScene); что сцена принадлежит ядру, говорит поле источника
@@ -26,7 +35,7 @@ Scenes вкладки Own Events. PETPLAY-AI (0.18.0): отдельного де
 
 ; --- состояние ночной сцены ---
 ObjectReference mpnNightFurn = None     ; поставленный contraption (None = ночи нет)
-ObjectReference mpnNightMarker = None   ; его маркер (убирается утром вместе с мебелью)
+ObjectReference mpnNightMarker = None   ; его маркер (убирается в конце сцены вместе с мебелью)
 Actor mpnNightOwner = None              ; владелец, устроивший текущую ночь
 String mpnPendingScene = ""             ; сцена, ждущая конца разговора (отложенный старт)
 Actor mpnPendingOwner = None
@@ -37,13 +46,27 @@ Bool mpnSettle = False                  ; разговор окончен: по�
 ; Каталог собственных сцен (пул + словарь для промптов)
 ; ===========================================================================
 
+; PETPLAY-AI (0.40.0): имя сцены для владельца и панели - "A time on display"
+; (слово пользователя 24.12.2026; до 0.40.0 - "A night on display": сцена
+; кончается не только утром, см. шапку). Истинное имя одно - здесь; фразы для
+; владельца пишут "the time on display"
 String Function SceneNightName()
-    Return "A night on display"
+    Return "A time on display"
 EndFunction
 
-; Описание голосом владельца (формат строк пула: "Имя - описание")
+; Описание голосом владельца (формат строк пула: "Имя - описание").
+; PETPLAY-AI (0.40.0): текст пользователя; "in the inn's common room" -
+; сцена отказывает в любом другом зале (SceneBlockReason)
+; PETPLAY-AI (0.40.2): "stripped" - перед посадкой питомец раздет (StripPet;
+; слово пользователя 25.12.2026)
 String Function SceneNightDesc()
-    Return "Have your own contraption set up in the inn's common room and leave your pet locked on it, on show to everyone, until morning"
+    Return "Have a contraption set up in the inn's common room and leave your pet stripped and locked on it"
+EndFunction
+
+; PETPLAY-AI (0.40.0): прежнее имя сцены - для одноразового переноса настроек
+; и истории старого сейва (мост, PublishSnapshot)
+String Function SceneNightOldName()
+    Return "A night on display"
 EndFunction
 
 ; Идёт ли наша ночная сцена прямо сейчас (гейт для чужих стартов).
@@ -62,40 +85,58 @@ EndFunction
 ; Тексты - дословно прежние отказы действия. Правила ядра (off/failed/
 ; dungeon/sense) перед стартом проверяет маршрутизатор моста
 ; (MPN_Bridge.StartScene) - той же CoreBlock, что строит статус в каталоге.
+; PETPLAY-AI (0.42.0): окно повторов - тоже причина ядра (CoreBlock, код
+; repeat); собственная проверка сцены (SceneBarred) убрана
 String Function SceneBlockReason()
 	If NightRunning()
-		Return "busy|Your pet is already on display for the night - let morning come first"
-	EndIf
-	If StartPending()
-		Return "busy|The night on display is already set to begin - let it start first"
-	EndIf
-	If SceneBarred(SceneNightName())
-		Return "repeat|You made this scene not long ago - reach for something else this time"
-	EndIf
-	If !InInnCommonRoom()
-		Return "place|The night on display wants an inn's common room - say where you two are staying, and call it again once you are there"
+        Return "busy|Your pet is already on display - let it end first"
+    EndIf
+    If StartPending()
+        Return "busy|The time on display is already set to begin - let it start first"
+    EndIf
+    If !InInnCommonRoom()
+        Return "place|The time on display wants an inn's common room - say where you two are staying, and call it again once you are there"
 	EndIf
 	If !Zadc()
 		Return "place|You have no contraption of your own to set up here"
 	EndIf
-	If StorageUtil.GetIntValue(None, "MPN_EventRunning", 0) == 1
+    If StorageUtil.GetIntValue(None, "MPN_EventRunning", 0) == 1
 		Return "busy|A scene is already running - let it finish first"
 	EndIf
-	Return ""
+    ; PETPLAY-AI (0.40.2): тяжёлый бондаж сцену НЕ блокирует - он снимается перед
+    ; посадкой и надевается обратно после неё (ExecuteNight / MorningCleanup;
+    ; слово пользователя 25.12.2026). Понятный отказ за тяжёлый бондаж остался
+    ; только у сцен Petplay - тот блок ставит сам плагин (MPN_Blocks.HeavySceneBlock)
+    Return ""
 EndFunction
 
-; Теги собственной сцены (читает ядро - оно не знает, что такая сцена есть):
-; town (таверна в городе - не данж и не глушь), heavy (сильно ограничивающая),
-; long (ночь до утра).
+; Теги собственной сцены - поле тегов её строки каталога. PETPLAY-AI (0.41.0):
+; town - пометка ядра (таверна в городе - не данж и не глушь: правило смысла
+; и место в "Conditions" карточки); long - тег игрока на карточке (сцена идёт до 8 часов).
+; Пометка heavy ушла: ядро не читало её с 0.20.1, а на карточке она звала бы
+; сцену тяжёлым бондажем
 String Function SceneTags()
-	Return "town,heavy,long"
+	Return "town,long"
 EndFunction
 
 ; Каталог собственных сцен ядра (формат строк - MPN_Blocks.Row): Bridge
 ; собирает из него статус каждого ивента и скоуп владельца.
+; PETPLAY-AI (0.41.1): без Devious Devices: Contraptions сцена стоит серой -
+; "Requires Devious Devices: Contraptions" (слово пользователя 25.12.2026:
+; событию, которому не хватает мода, - серым, а не красным "не начинается
+; здесь"). Требование объявлено ядру (MPN_Blocks.Requires), отказывает ядро;
+; собственный отказ SceneBlockReason остаётся на месте старта
 String[] Function SceneCatalog()
 	String[] rows = Utility.CreateStringArray(1)
 	rows[0] = MPN_Blocks.Row(SceneNightName(), SceneTags(), SceneBlockReason(), SceneNightName() + " - " + SceneNightDesc())
+	String lacking = ""
+	If !Zadc()
+		lacking = "Devious Devices: Contraptions"
+	EndIf
+	MPN_Blocks.Requires("scene", SceneNightName(), lacking)
+	; PETPLAY-AI (0.41.1): условия сцены - строке "Conditions" карточки: общий
+	; зал таверны, ограничения по часам нет (слово пользователя 25.12.2026)
+	MPN_Blocks.Conditions("scene", SceneNightName(), "in an inn's common room")
 	Return rows
 EndFunction
 
@@ -127,7 +168,10 @@ Function Launch(Actor akSpeaker, String asSceneName)
     RegisterForSingleUpdate(3.0)
     ; фидбек в тот же ход: сцена начнётся сама после разговора - ИИ подводит
     ; к ней словами в этой же реплике (механика безмолвна - паттерн StartEvent)
-    MPN_Events.SendFeedback("The night on display is set: your contraption goes up as soon as your talk is over. Lead into it with your own words now.", akSpeaker, pet)
+    ; фидбек в тот же ход: сцена начнётся сама после разговора - ИИ подводит
+    ; к ней словами в этой же реплике (механика безмолвна - паттерн StartEvent)
+    ; PETPLAY-AI (0.40.2): питомец раздет перед посадкой (StripPet)
+    MPN_Events.SendFeedback("The time on display is set: your contraption goes up as soon as your talk is over, and your pet is stripped and locked on it. Lead into it with your own words now.", akSpeaker, pet)
 EndFunction
 
 ; Отложенный старт: ждём конца разговора (ставить мебель, пока владелец в
@@ -161,11 +205,11 @@ Event OnUpdate()
     EndIf
     Actor pet = Game.GetPlayer()
     If NightRunning() || !InInnCommonRoom() || !Zadc()
-        MPN_Events.SendFeedback("The night on display could not begin after all - conditions changed. Pick from your current lists.", owner, pet)
+        MPN_Events.SendFeedback("The time on display could not begin after all - conditions changed. Pick from your current lists.", owner, pet)
         Return
     EndIf
     If StorageUtil.GetIntValue(None, "MPN_EventRunning", 0) == 1
-        MPN_Events.SendFeedback("Another scene started while you talked - the night on display was dropped.", owner, pet)
+        MPN_Events.SendFeedback("Another scene started while you talked - the time on display was dropped.", owner, pet)
         Return
     EndIf
     ExecuteNight(owner)
@@ -216,7 +260,7 @@ Function ExecuteNight(Actor owner)
 		; PETPLAY-AI (0.14.0): сцена не встала в этом зале - блокнута здесь
 		; до ручного включения (MPN_Blocks), чтобы владелец не бился об неё снова
 		MPN_Blocks.NoteFailed(SceneNightName())
-		MPN_Events.SendFeedback("The contraption would not set up in this hall - the night on display was dropped.", owner, pet)
+        MPN_Events.SendFeedback("The contraption would not set up in this hall - the time on display was dropped.", owner, pet)
 		Return
 	EndIf
     zadcFurnitureScript fs = furn as zadcFurnitureScript
@@ -225,13 +269,34 @@ Function ExecuteNight(Actor owner)
         fs.AllowRewardonEscape = False
         fs.DestroyKey = True
     EndIf
-	If !zc.LockActor(pet, furn)
-		furn.Disable()
+    ; PETPLAY-AI (0.40.2): тяжёлый бондаж - тоже снят перед посадкой (слово
+    ; пользователя 25.12.2026): девайсы НАШИХ правил снимает ядро правил и
+    ; наденет обратно после сцены, если срок правила ещё не вышел (SN_Rules.
+    ; HideHeavy / UnhideHeavy); чужой тяжёлый бондаж Devious Devices держит в
+    ; своём списке до конца позы и наденет сам (StoreBondage / RestoreBondage)
+    Int hid = SN_Rules.HideHeavy(pet)
+    zadLibs dd = SN_Collar.DD()
+    If zc && dd && SN_Rules.HeavyWorn()
+        Keyword[] heavyKw = new Keyword[1]
+        heavyKw[0] = dd.zad_DeviousHeavyBondage
+        zc.StoreBondage(pet, heavyKw, False)
+    EndIf
+    ; PETPLAY-AI (0.40.2): питомец раздет ДО посадки - всё надетое, кроме
+    ; девайсов Devious Devices (слово пользователя 25.12.2026: «принудительно
+    ; раздевается перед тем как быть закрытым в мебель (кроме DD девайсов)»).
+    ; Девайсы, мешающие позе, Devious Devices прячет сам и наденет обратно
+    Int stripped = StripPet(pet)
+    Debug.Trace("[ServitudeNet] night on display: the pet is stripped (" + stripped + " taken off, Devious Devices stay); heavy bondage of our rules taken off: " + hid)
+    If !zc.LockActor(pet, furn)
+        ; PETPLAY-AI (0.40.2): сцена не встала - снятое на время возвращается на место
+        SN_Rules.UnhideHeavy(pet)
+        zc.RestoreBondage(pet)
+        furn.Disable()
 		furn.Delete()
 		marker.Disable()
 		marker.Delete()
 		MPN_Blocks.NoteFailed(SceneNightName())
-		MPN_Events.SendFeedback("Your pet could not be locked on the contraption - the night on display was dropped.", owner, pet)
+        MPN_Events.SendFeedback("Your pet could not be locked on the contraption - the time on display was dropped.", owner, pet)
 		Return
 	EndIf
     zc.SetTimedRelease(furn, hours as Int, True)    ; DD снимет лок по сроку сам
@@ -240,13 +305,16 @@ Function ExecuteNight(Actor owner)
     mpnNightOwner = owner
     ; PETPLAY-AI (0.16.0): сцена идёт - ядро блокирует прочие ивенты до утра
     ; (busy), кулдауны начнутся с конца сцены (MorningCleanup)
-    MPN_Blocks.SceneBegan("scene", SceneNightName())
+    MPN_Blocks.SceneBegan("scene|" + SceneNightName(), SceneNightName())
     StorageUtil.SetFloatValue(None, "MPN_SceneWakeHour", wakeHour)
     String petName = pet.GetDisplayName()
     ; факт - всем в зале (посетители видят питомца и реагируют живым диалогом);
     ; наррация - владельцу: он говорит о своей выходке сам, своими словами
-    SkyrimNetApi.RegisterPersistentEvent("With a word to the innkeeper, " + owner.GetDisplayName() + " had their own contraption set up in the common room - " + petName + " is locked on it, on display for the night.", pet, None)
-    SkyrimNetApi.DirectNarration("You had your own contraption set up in the common room and put your pet on it - " + petName + " will spend the night on display before the whole room. Speak of it as you please.", owner, pet)
+    ; PETPLAY-AI (0.40.0): без "for the night" / "night on display" - сцена,
+    ;    начатая днём, кончается засветло (см. шапку)
+    ; PETPLAY-AI (0.40.2): "stripped" - питомец раздет перед посадкой
+    SkyrimNetApi.RegisterPersistentEvent("With a word to the innkeeper, " + owner.GetDisplayName() + " had their own contraption set up in the common room - " + petName + " is stripped and locked on it, on display.", pet, None)
+    SkyrimNetApi.DirectNarration("You had your own contraption set up in the common room and your pet stripped and put on it - " + petName + " will stay on display before the whole room. Speak of it as you please.", owner, pet)
     ; ускорение ночи: timescale -> 60, прежнее значение - в ключ (утром
     ; вернём). Уже разогнанное время базой не считаем (чужое ускорение или
     ; неснятая ночь) - берём прежнее сохранённое, иначе ванильные 20
@@ -284,7 +352,7 @@ Function MorningCleanup()
     ; собственный) отсчитываются с этого утра (решение пользователя: у сцен
     ; кулдаун начинается после завершения). Ключ называем снова: за ночь флаг
     ; могла перезаписать чужая сцена менеджера событий (без ключа)
-    MPN_Blocks.SceneBegan("scene", SceneNightName())
+    MPN_Blocks.SceneBegan("scene|" + SceneNightName(), SceneNightName())
     MPN_Blocks.SceneEnded(True)
     Actor pet = Game.GetPlayer()
     zadclibs zc = Zadc()
@@ -292,6 +360,10 @@ Function MorningCleanup()
         zc.UnlockActor(pet)            ; страховка: обычно DD снял сам
         Utility.Wait(1.0)
     EndIf
+    ; PETPLAY-AI (0.40.2): тяжёлый бондаж наших правил - обратно, если срок правила ещё идёт
+    ; (свои и чужие скрытые девайсы Devious Devices уже надел при UnlockActor)
+    Int back = SN_Rules.UnhideHeavy(pet)
+    Debug.Trace("[ServitudeNet] night on display: heavy bondage back on (" + back + ")")
     If furn
         furn.Disable()
         furn.Delete()
@@ -309,7 +381,8 @@ Function MorningCleanup()
     If owner
         nm = owner.GetDisplayName()
     EndIf
-    SkyrimNetApi.RegisterPersistentEvent("Morning: " + nm + " lets " + pet.GetDisplayName() + " off the contraption.", pet, None)
+    ; PETPLAY-AI (0.40.0): без "Morning:" - сцена, начатая днём, кончается засветло
+    SkyrimNetApi.RegisterPersistentEvent(nm + " lets " + pet.GetDisplayName() + " off the contraption.", pet, None)
 EndFunction
 
 ; Вызывается из Bridge.OnGameLoaded. RegisterForSingleUpdateGameTime НЕ
@@ -358,10 +431,59 @@ Bool Function InInnCommonRoom()
     Return l != None && innKw != None && l.HasKeyword(innKw)
 EndFunction
 
+; PETPLAY-AI (0.40.2): раздеть питомца - снять всё надетое, кроме девайсов
+; Devious Devices (признак девайса - SN_Rules.Device, тот же, каким его
+; узнаёт сам DD). Слоты 30-61 перебираются по одному - так делает сам DD
+; (zadcLibs.StoreBondage); сверх того то, что зажато в руках, - щит, оружие
+; обеих рук, факел (GetEquippedObject: 0 - левая рука, 1 - правая; так снимает
+; из рук сам DD, zadLibs.stripweapons), и стрелы. Заклинание в руке не трогается.
+; Предметы остаются в инвентаре игрока, обратно ничего не надевается.
+; Отвечает число снятого (предмет в двух слотах или в обеих руках считается
+; один раз - после снятия второй слот уже пуст). Снаряжение самого Petplay
+; (ушки и хвост питомца) - не девайс DD: его сцена снимет, а Petplay наденет
+; обратно своим тикером, как после любой пропажи
+Int Function StripPet(Actor pet)
+    If !pet
+        Return 0
+    EndIf
+    zadLibs dd = SN_Collar.DD()
+    Int n = 0
+    Int k = 30
+    While k <= 61
+        Armor a = pet.GetWornForm(Armor.GetMaskForSlot(k)) as Armor
+        If a && !SN_Rules.Device(a, dd)
+            pet.UnequipItem(a, False, True)
+            n += 1
+        EndIf
+        k += 1
+    EndWhile
+    Int h = 0
+    While h < 2
+        Form f = pet.GetEquippedObject(h)
+        If f && !(f as Spell) && !SN_Rules.Device(f as Armor, dd)
+            pet.UnequipItem(f, False, True)
+            n += 1
+        EndIf
+        h += 1
+    EndWhile
+    Ammo am = PO3_SKSEFunctions.GetEquippedAmmo(pet)
+    If am
+        pet.UnequipItem(am, False, True)
+        n += 1
+    EndIf
+    Return n
+EndFunction
+
 ; zadclibs из Devious Devices - Contraptions (прямой резолв: ядро не идёт
 ; за мебелью к плагину MP, у него своя зависимость контента).
 zadclibs Function Zadc()
-    Return Game.GetFormFromFile(0x000022FD, "Devious Devices - Contraptions.esm") as zadclibs
+	; PETPLAY-AI (0.28.0): без Devious Devices - Contraptions файла нет - молча
+	; None (иначе GetFormFromFile писал бы ошибку в лог на каждом вызове - а
+	; его зовёт каждая сборка каталога в таверне)
+	If !PO3_SKSEFunctions.IsPluginFound("Devious Devices - Contraptions.esm")
+		Return None
+	EndIf
+	Return Game.GetFormFromFile(0x000022FD, "Devious Devices - Contraptions.esm") as zadclibs
 EndFunction
 
 ; Ванильные глобальные переменные времени. FormID сверен по байтам самого
@@ -406,15 +528,10 @@ Activator Function PickContraption()
     Return a
 EndFunction
 
-; Барьер повторов: "event|имя" в списке MPN_Barred (ядро пишет свою сцену в
-; историю тем же kind "event", что и сцены плагинов, - словарь LLM один).
-Bool Function SceneBarred(String nm)
-    Return StorageUtil.StringListFind(None, "MPN_Barred", "event|" + nm) >= 0
-EndFunction
-
 ; Запись активности (та же запись, что NoteActivity в MPN_Actions: таймер
 ; инициативы + история "kind|what|время", из неё мост строит строку
-; недавних активностей для промпта и барьер повторов).
+; недавних активностей для промпта и список окна повторов MPN_Barred - его
+; читает общая проверка ядра, MPN_Blocks.CoreBlock, с 0.42.0).
 Function NoteSceneActivity(String nm)
     Float now = Utility.GetCurrentGameTime()
     StorageUtil.SetFloatValue(None, "MPN_LastOwnerAct", now)

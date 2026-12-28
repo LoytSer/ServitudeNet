@@ -769,7 +769,8 @@ String Function MPN_AssignErrandAI(String nm)
 		Return "you know no errand called '" + nm + "'"
 	EndIf
 	; PETPLAY-AI (0.14.0): причина блока - та же функция, что строит каталог
-	; (идущее поручение, окно повторов, вес MCM); тексты прежние, дословно
+	; (идущее поручение, вес MCM); тексты прежние, дословно. 0.42.0: окно
+	; повторов - причина ядра (MPN_Blocks.CoreBlock), маршрутизатор проверяет её до сюда
 	String why = MPN_ErrandBlockReason(kind)
 	If why != ""
 		Return MPN_Blocks.BlockText(why)
@@ -878,39 +879,10 @@ String Function MPN_CurrentErrandText()
 	Return "breeding with the animal brought for them"
 EndFunction
 
-; Меню поручений для нейросети: типы с весом > 0 (MCM) и без активного
-; поручения. Адресат выбирает мод; если рядом никого нет, нейросеть получит
-; честный отказ в момент выдачи. "" = сейчас ничего выдать нельзя.
-; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits"): поручение того же
-; типа было среди последних N приказов владельца (список "MPN_Barred"
-; публикует мост из истории "MPN_Hist" - записи "errand|тип"). Меню такой тип
-; не показывает, MPN_AssignErrandAI честно отвергает.
-String Function MPN_ErrandBarName(Int kind)
-	If kind == 1
-		Return "errand|Delivery"
-	ElseIf kind == 2
-		Return "errand|Fetch"
-	ElseIf kind == 5
-		Return "errand|Breeding"
-	EndIf
-	Return ""
-EndFunction
-
-Bool Function MPN_ErrandBarred(Int kind)
-	String want = MPN_ErrandBarName(kind)
-	If want == ""
-		Return False
-	EndIf
-	Int n = StorageUtil.StringListCount(None, "MPN_Barred")
-	Int i = 0
-	While i < n
-		If StorageUtil.StringListGet(None, "MPN_Barred", i) == want
-			Return True
-		EndIf
-		i += 1
-	EndWhile
-	Return False
-EndFunction
+; PETPLAY-AI (0.42.0): барьер повторов (MPN_ErrandBarName / MPN_ErrandBarred -
+; "errand|тип" в списке MPN_Barred) из патча убран: окно повторов - ОДНА
+; проверка ядра (MPN_Blocks.CoreBlock, код repeat) для ивента любого
+; источника и вида.
 
 ; PETPLAY-AI (0.14.0): ЕДИНАЯ правда о поручении - "" = можно выдать прямо
 ; сейчас, иначе "code|текст отказа". Эту же функцию зовут каталог
@@ -918,13 +890,10 @@ EndFunction
 ; нет. Тексты - прежние отказы, дословно; коды причин читает ядро
 ; (MPN_Blocks) для диагностики. Адресат (FindTarget) здесь не проверяется -
 ; как и прежде, честный отказ "nobody suitable" приходит в момент выдачи.
+; PETPLAY-AI (0.42.0): окно повторов отсюда ушло - его проверяет ядро
 String Function MPN_ErrandBlockReason(Int kind)
 	If mode != 0
 		Return "busy|your pet is already on an errand"
-	EndIf
-	; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits")
-	If MPN_ErrandBarred(kind)
-		Return "repeat|you have given this errand not long ago - reach for something else"
 	EndIf
 	; выключен в MCM Petplay (вес 0) - для игрока это "switched off by you"
 	If kind == 1 && WDeliver <= 0
@@ -941,22 +910,28 @@ EndFunction
 ; MPN_Blocks.Row): "имя|теги|code|текст". Строки меню - прежние, дословно.
 ; Тег town: поручениям нужны люди - правило смысла ядра не предлагает их
 ; в данжах и wilderness. "" = неизвестный тип.
+; PETPLAY-AI (0.41.0): Breeding несёт ещё тег creature - его читает карточка
+; игрока (слово пользователя 25.12.2026)
 String Function MPN_ErrandRow(Int kind)
 	String nm = ""
 	String line = ""
+	String tg = "town"
 	If kind == 1
 		nm = "Delivery"
-		line = "Delivery - have your pet carry a package of yours to someone nearby"
+		; PETPLAY-AI (0.40.1): подсказка начинается с заглавной буквы (слово
+		; пользователя 25.12.2026)
+		line = "Delivery - Have your pet carry a package of yours to someone nearby"
 	ElseIf kind == 2
 		nm = "Fetch"
-		line = "Fetch - have your pet bring back a package someone nearby is holding for you"
+		line = "Fetch - Have your pet bring back a package someone nearby is holding for you"
 	ElseIf kind == 5
 		nm = "Breeding"
-		line = "Breeding - you bring a tame animal for your pet"
+		line = "Breeding - You bring a tame animal for your pet"
+		tg = "town,creature"
 	Else
 		Return ""
 	EndIf
-	Return MPN_Blocks.Row(nm, "town", MPN_ErrandBlockReason(kind), line)
+	Return MPN_Blocks.Row(nm, tg, MPN_ErrandBlockReason(kind), line)
 EndFunction
 
 ; PETPLAY-AI (0.14.0): каталог-строка по имени типа из меню нейросети
@@ -974,21 +949,28 @@ String[] Function MPN_ErrandCatalog()
 	; PETPLAY-AI (0.19.1): Solicitation (тип 4) убран из нашего мода - в
 	; каталоге три поручения (см. MPN_ErrandKindByName)
 	; PETPLAY-AI (0.23.5): Breeding (тип 5) требует More Nasty Critters - без него
-	; поручения нет ни на панели, ни у владельца (в самом MP проверки нет -
+	; поручения не было ни на панели, ни у владельца (в самом MP проверки нет -
 	; сцена просто не стартует). 0.23.2 держал его в трюках - по решению
 	; пользователя 2026-12-17 это снова поручение
-	Int n = 3
-	If !MPN_MncInstalled()
-		n = 2
-	EndIf
+	; PETPLAY-AI (0.41.1): без More Nasty Critters Breeding больше не прячется -
+	; стоит серым, "Requires More Nasty Critters" (слово пользователя
+	; 25.12.2026: скрытые без доп. требований события - серыми). Требование
+	; объявлено ядру (MPN_Blocks.Requires), отказывает ядро
 	Int[] kinds = new Int[3]
 	kinds[0] = 1
 	kinds[1] = 2
 	kinds[2] = 5
-	String[] rows = Utility.CreateStringArray(n)
+	Bool mnc = MPN_MncInstalled()
+	String[] rows = Utility.CreateStringArray(kinds.Length)
 	Int i = 0
-	While i < n
+	While i < rows.Length
 		rows[i] = MPN_ErrandRow(kinds[i])
+		String lacking = ""
+		If kinds[i] == 5 && !mnc
+			lacking = "More Nasty Critters"
+		EndIf
+		; имя строки - то, под которым её знает владелец (MPN_ErrandRow)
+		MPN_Blocks.Requires("errand", MPN_Blocks.RowName(rows[i]), lacking)
 		i += 1
 	EndWhile
 	Return rows

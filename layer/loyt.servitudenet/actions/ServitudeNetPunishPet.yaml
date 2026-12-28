@@ -1,8 +1,7 @@
 name: ServitudeNetPunishPet
 description: >-
   Carry out a punishment on {{ player.name }}: the bond drops by the amount
-  you choose, and optionally a share of the pet's gold is taken as
-  compensation.
+  you choose.
 
 questEditorId: MPN_Quest
 scriptName: MPN_Actions
@@ -16,9 +15,6 @@ parameterMapping:
   - type: dynamic
     name: bondLoss
     description: "How much bond to take: 5 for a light scolding, 10 for a normal punishment, up to 25 for a serious one."
-  - type: dynamic
-    name: takeGold
-    description: "1 to also take gold as compensation, 0 to leave the purse alone."
 
 eligibilityRules:
   - conditions:

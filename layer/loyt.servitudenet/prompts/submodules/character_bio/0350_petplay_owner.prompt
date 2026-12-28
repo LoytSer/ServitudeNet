@@ -2,10 +2,10 @@
 {% if actorUUID != player.UUID %}
 {% set isOwner = papyrus_util("GetIntValue", actorUUID, "MPN_IsOwner", 0) %}
 {% if isOwner == 1 %}
-{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}{% set susOn = papyrus_util("GetIntValue", "none", "MPN_Suspend", 0) %}
+{% set aiOn = papyrus_util("GetIntValue", "none", "MPN_AI", 0) %}{% set susOn = papyrus_util("GetIntValue", "none", "MPN_Suspend", 0) %}{% set mp = papyrus_util("GetIntValue", "none", "MPN_Petplay", 0) %}
 {% if aiOn == 1 and susOn != 1 %}
 ### Your Pet
-- Bond with you: {{ papyrus_util("GetIntValue", "none", "MPN_Bond", 0) }} / 100 ({{ papyrus_util("GetStringValue", "none", "MPN_RankName", "") }}).
+- Bond with you: {{ papyrus_util("GetIntValue", "none", "MPN_Bond", 0) }} / 100.
 {% set hist = papyrus_util("GetStringValue", "none", "MPN_HistoryText", "") %}
 {% if length(hist) > 0 %}
 - Lately with your pet: {{ hist }}.
@@ -15,10 +15,6 @@
 - Rules on your pet right now: {{ deals }}.
 {% else %}
 - No rules on your pet right now.
-{% endif %}
-{% set pending = papyrus_util("GetIntValue", "none", "MPN_OffensePending", 0) %}
-{% if pending > 0 %}
-- PENDING OFFENSE: "{{ papyrus_util("GetStringValue", "none", "MPN_LastOffense", "") }}" is waiting for YOUR decision - punish, forgive, or shrug it off. Nothing happens until you decide.
 {% endif %}
 {% set why = papyrus_util("GetStringValue", "none", "MPN_WhyNoDeal", "") %}
 {% if length(why) == 0 %}
@@ -34,7 +30,7 @@
 
 - (A new rule is not possible right now: {{ why }}.)
 {% endif %}
-{% set errand = papyrus_util("GetStringValue", "none", "MPN_ErrandText", "") %}
+{% if mp == 1 %}{% set errand = papyrus_util("GetStringValue", "none", "MPN_ErrandText", "") %}
 {% if length(errand) > 0 %}
 - Your pet is currently on your errand: {{ errand }}.
 {% endif %}
@@ -57,7 +53,7 @@
 {% set petLaws = papyrus_util("GetStringValue", "none", "MPN_LawsText", "") %}
 {% if length(petLaws) > 0 %}
 - The law on your pet here: {{ petLaws }}
-{% endif %}
+{% endif %}{% endif %}
 {% set eventMenu = papyrus_util("GetStringValue", "none", "MPN_EventMenu", "") %}
 {% if length(eventMenu) > 0 %}
 {% set shown = papyrus_util("GetIntValue", "none", "MPN_EventShown", 0) %}
@@ -66,14 +62,14 @@
 #### Scenes you can start right now{% if total > shown %} ({{ shown }} of {{ total }} - there may be more){% endif %}
 {{ eventMenu }}
 {% endif %}
-{% set arousal = papyrus_util("GetIntValue", "none", "MPN_PetArousal", 0) %}
+{% if mp == 1 %}{% set arousal = papyrus_util("GetIntValue", "none", "MPN_PetArousal", 0) %}
 {% if arousal >= 60 or arousal <= 15 %}
 - Your pet's arousal is {{ arousal }}/100 - you decide whether anything comes of it.
 {% endif %}
 {% set moodDue = papyrus_util("GetIntValue", "none", "MPN_MoodDue", 0) %}
 {% if moodDue == 1 %}
 - Your pet's body or mood wants your attention ({{ papyrus_util("GetStringValue", "none", "MPN_WeightStatus", "") }} / arousal {{ arousal }}) - it is your call what to do about it.
-{% endif %}
+{% endif %}{% endif %}
 {% endif %}
 {% endif %}
 {% endif %}

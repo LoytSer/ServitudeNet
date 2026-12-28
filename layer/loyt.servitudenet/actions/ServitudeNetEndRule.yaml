@@ -12,7 +12,7 @@ parameterMapping:
   - type: speaker
   - type: dynamic
     name: ruleName
-    description: "Exact name of the running rule to end, e.g. 'Naked in town'."
+    description: "Exact name of the running rule to end, e.g. 'Naked'."
   - type: dynamic
     name: reason
     description: "Short reason in your own words, e.g. 'the road ahead is no place for it'."
@@ -33,6 +33,7 @@ eligibilityRules:
         arguments: ["currentActor"]
         comparisonOperator: "=="
         expectedValue: false
+      # 0.34.0: no "Mothra's Petplay installed" condition any more - a rule of the core itself is ended by the same action.
     logicalOperator: AND
     required: true
 

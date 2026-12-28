@@ -231,6 +231,16 @@ String Function RunningEventName()
 	Return n
 EndFunction
 
+; PETPLAY-AI (0.40.0): имя идущей сцены, какое видят игрок и владелец - сцены
+; с изменой помечены (pp_eventManager.MPN_SceneShownName). Сам плагин сравнивает
+; имя сцены со своим через RunningEventName() - её не трогаем
+String Function MPN_RunningEventShown()
+	If !em
+		Return RunningEventName()
+	EndIf
+	Return em.MPN_SceneShownName(RunningEventName())
+EndFunction
+
 Float Function RunningEventHours()
 	Float t = StorageUtil.GetFloatValue(None, "pc_eventStartedAt", 0.0)
 	If t <= 0.0
@@ -313,7 +323,7 @@ String Function WhyNoMoodTalk()
 	ElseIf pc_DealTalkMode.GetValueInt() != 0
 		Return "another talk is going"
 	ElseIf em.eventRunning
-		Return "an event is running: " + RunningEventName()
+		Return "an event is running: " + MPN_RunningEventShown()	; PETPLAY-AI (0.40.0): имя, какое видит владелец
 	ElseIf !em.spouse || !em.isSpouseNearby()
 		Return "spouse not nearby"
 	ElseIf !SpouseFree()
@@ -576,7 +586,7 @@ String Function WhyNoDeal(Bool forEvent)
 		Return "no deal usable (all off, or already wearing them)"
 	EndIf
 	If forEvent && em.eventRunning
-		Return "waiting for the event to finish: " + RunningEventName()
+		Return "waiting for the event to finish: " + MPN_RunningEventShown()	; PETPLAY-AI (0.40.0): имя, какое видит владелец
 	EndIf
 	Return ""
 EndFunction
@@ -668,7 +678,7 @@ String Function DebugOffer()
 		Return why
 	EndIf
 	If em.eventRunning
-		Return "an event is running: " + RunningEventName() + " (" + (Math.Floor(RunningEventHours()) as String) + " h) - deals wait for it. Use Clear stuck event if nothing is really happening"
+		Return "an event is running: " + MPN_RunningEventShown() + " (" + (Math.Floor(RunningEventHours()) as String) + " h) - deals wait for it. Use Clear stuck event if nothing is really happening"
 	EndIf
 	lib.log("[deals] debug offer")
 	StartOffer(None)
@@ -1000,8 +1010,10 @@ Keyword Function DealKeyword2(Int id)
 EndFunction
 
 ; Devious Devices' own random-device lists (DD NG, zadDeviceLists on zadxQuest)
+; PETPLAY-AI (0.36.0): форма - один раз за сеанс (MPN_State.CachedForm): этот
+; поиск шёл на каждой сделке-устройстве дважды за каталог
 zadDeviceLists Function DeviceLists()
-	Return Game.GetFormFromFile(0x0000CA01, "Devious Devices - Expansion.esm") as zadDeviceLists
+	Return MPN_State.CachedForm(0x0000CA01, "Devious Devices - Expansion.esm", "DDLists") as zadDeviceLists
 EndFunction
 
 LeveledItem Function DealList(Int id)
@@ -1044,7 +1056,7 @@ LeveledItem Function DealList(Int id)
 	ElseIf id == 18
 		Return d.zad_dev_yokes
 	ElseIf id == 19
-		Return Game.GetFormFromFile(0x000022ED, "Devious Devices - Expansion.esm") as LeveledItem
+		Return MPN_State.CachedForm(0x000022ED, "Devious Devices - Expansion.esm", "DDList" + 0x000022ED) as LeveledItem
 	ElseIf id == 20
 		Return d.zad_dev_suits_straitjackets
 	ElseIf id == 21
@@ -1165,7 +1177,9 @@ Bool Function InCityOrHome()
 		Return True
 	EndIf
 	; any inn, and any building inside a city or town (shops, the Jarl's hall...)
-	Keyword innKw = Game.GetFormFromFile(0x0001CB87, "Skyrim.esm") as Keyword     ; LocTypeInn
+	; PETPLAY-AI (0.36.0): формы - один раз за сеанс (MPN_State.CachedForm): эти
+	; поиски шли на каждой сделке с тяжёлым бондажом по три раза за каталог
+	Keyword innKw = MPN_State.CachedForm(0x0001CB87, "Skyrim.esm", "LocTypeInn") as Keyword     ; LocTypeInn
 	If loc.HasKeyword(innKw) || JarlSlot().HoldHere() >= 0
 		Return True
 	EndIf
@@ -1176,7 +1190,7 @@ EndFunction
 ; the location one level up (an inn's town, a shop's city) - SKSE has no GetParent, so
 ; look through the hold capitals and their children
 Location Function PyramidParent(Location loc)
-	FormList holds = Game.GetFormFromFile(0x00199BB8, "MothrasPetplay.esp") as FormList
+	FormList holds = MPN_State.CachedForm(0x00199BB8, "MothrasPetplay.esp", "HoldCaps") as FormList
 	Int i = 0
 	While i < holds.GetSize()
 		Location h = holds.GetAt(i) as Location
@@ -1190,7 +1204,7 @@ EndFunction
 
 ; the city kennels count as part of their city (for Mothra's Petplay only)
 Bool Function IsKennel(Location loc)
-	FormList l = Game.GetFormFromFile(0x00199BA7, "MothrasPetplay.esp") as FormList
+	FormList l = MPN_State.CachedForm(0x00199BA7, "MothrasPetplay.esp", "Kennels") as FormList
 	Return loc && l && l.HasForm(loc)
 EndFunction
 
@@ -1878,7 +1892,11 @@ Bool Function Violating(Int c, Bool pet)
 	Actor pl = lib.player
 	Float rt = Utility.GetCurrentRealTime()
 	If c == 0
-		Return pl.GetWornForm(0x00000004) == None && !HasKind(4) && !HasKind(7)
+		; PETPLAY-AI (0.37.0): закон о наготе не действует, пока по правилу ядра ServitudeNet питомец
+		; должен быть нагим: ядро публикует факт MPN_PetNaked, а читает его модуль Petplay - само
+		; ядро о Mothra's Petplay не знает. Прежнюю льготу давала сделка «Naked in town» (вид 4) -
+		; ядро заменило её своим правилом Naked, и льгота переехала с ним
+		Return pl.GetWornForm(0x00000004) == None && !HasKind(4) && !HasKind(7) && StorageUtil.GetIntValue(None, "MPN_PetNaked", 0) != 1
 	ElseIf c == 1
 		Return pl.IsInFaction(em.SexLabAnimatingFaction)
 	ElseIf c == 2
@@ -1897,7 +1915,9 @@ Bool Function Violating(Int c, Bool pet)
 	Bool collared = pl.WornHasKeyword(lib.zad.zad_DeviousCollar)
 	If pet
 		; not while a scene has it off, and not for a quick swap: missing for a minute+
-		Return !collared && !RecentScene(120.0) && CollarMissingFor() >= 60.0
+		; PETPLAY-AI (0.28.1): в ServitudeNet выбрано "No collar" (категория Devices) -
+		; ошейника нет по выбору игрока, закон нарушенным не считается
+		Return SN_Collar.Choice() > 0 && !collared && !RecentScene(120.0) && CollarMissingFor() >= 60.0
 	EndIf
 	Return collared
 EndFunction
@@ -2032,7 +2052,8 @@ EndFunction
 
 ; ---- Meeting with the Jarl (custom event slot 9) ----
 ppc_customEvent09 Function JarlSlot()
-	Quest q = Game.GetFormFromFile(0x00199B45, "MothrasPetplay.esp") as Quest
+	; PETPLAY-AI (0.36.0): форма - один раз за сеанс (MPN_State.CachedForm): строка двора и каждая сделка с тяжёлым бондажом звали этот поиск
+	Quest q = MPN_State.CachedForm(0x00199B45, "MothrasPetplay.esp", "CourtQuest") as Quest
 	Return q.GetAlias(8) as ppc_customEvent09
 EndFunction
 
@@ -2244,6 +2265,19 @@ EndFunction
 
 Function CollarWatch()
 	Actor pl = lib.player
+	; PETPLAY-AI (0.26.0, 0.27.0, 0.28.1): ошейник - дело ServitudeNet (категория
+	; Devices панели): выбранный держит его собственный сторож на тике алиаса
+	; игрока (SN_CollarWatch -> SN_Collar.Watch: "надет ли любой ошейник", без
+	; условий "владелец рядом / не в бою", со своим уведомлением игроку), а при
+	; выборе "No collar" ошейника нет вовсе. Поэтому Petplay свой ошейник не
+	; надевает никогда, а надетый (прошлая версия мода, прежний выбор) снимается.
+	; Учёт "без ошейника с..." остаётся - по нему работает закон "Out of your
+	; collar". Ушки и хвост - GearWatch, не тут
+	If pl.IsEquipped(lib.collarScript) && !pl.IsInFaction(em.SexLabAnimatingFaction) && !Utility.IsInMenuMode()
+		lib.unequipPetCollar()
+		collarMissingSince = 0.0
+		Return
+	EndIf
 	Float rt = Utility.GetCurrentRealTime()
 	If pl.IsInFaction(em.SexLabAnimatingFaction)
 		lastSceneAt = rt
@@ -2261,16 +2295,7 @@ Function CollarWatch()
 		collarMissingSince = rt
 		Return
 	EndIf
-	If !RecollarOn || Paused || !PetNow() || rt - collarMissingSince < 8.0 || Utility.GetCurrentGameTime() < NoRecollarUntil
-		Return
-	EndIf
-	If !em.spouse || !em.isSpouseNearby() || pl.IsInCombat() || UI.IsMenuOpen("Dialogue Menu")
-		Return
-	EndIf
-	lib.equipPetCollar()
-	collarMissingSince = 0.0
-	Debug.Notification(Owner() + " notices your bare neck and locks your collar back on.")
-	lib.log("[collar] put back on by the owner")
+	Return                     ; PETPLAY-AI: свой ошейник надевает сам ServitudeNet - проверка и уведомление Petplay не работают
 EndFunction
 
 ; ===========================================================================
@@ -2819,6 +2844,14 @@ Function AteSomething(Form item)
 		Int k = DealKind(slotDeal[i])
 		If slotDeal[i] > 0 && slotPhase[i] == 1 && (k == 11 || k == 12)
 			slotPhase[i] = 3
+			; PETPLAY-AI (0.42.0): в AI-режиме правило о еде рвётся с первого куска
+			; и закрывается ТЕМ ЖЕ МИГОМ - одно уведомление мосту, одна строка
+			; игроку (MPNFailClose; причина - что было съедено - уходит параметром);
+			; тоста и нарушения-«долга» больше нет
+			If MPN_AIOn()
+				MPNFailClose(i, ": you ate " + item.GetName())
+				Return
+			EndIf
 			Debug.Notification("You ate " + item.GetName() + " - your deal is broken.")
 			lib.log("[deals] broken by eating: " + DealName(slotDeal[i]))
 			Return
@@ -3702,6 +3735,18 @@ Function Strike(Int i, Bool failing, String warning)
 	slotStrikes[i] = slotStrikes[i] + 1
 	If slotStrikes[i] == 1 && warning != ""
 		Debug.Notification(warning)
+	ElseIf slotStrikes[i] == 1 && warning == "" && MPN_AIOn() && slotItem[i]
+		; PETPLAY-AI (0.37.0): правило-девайс - своего предупреждения у него нет; в AI-режиме игрока
+		; предупреждает ядро (SN_Rules.WarnPlayer): та же строка, что у правил ядра, а «как» -
+		; в строку владельцу о нарушении. Какое из двух устройств не надето ("Arm and leg cuffs") -
+		; по признаку Petplay (Worn)
+		Armor off = slotItem[i]
+		If Worn(slotRend[i]) && slotItem2[i]
+			off = slotItem2[i]
+		EndIf
+		String how = "the " + off.GetName() + " is off"
+		; PETPLAY-AI (0.37.1): без «Your owner will hear of it» - решение пользователя (прогон 21.12)
+		SN_Rules.WarnPlayer(DealName(slotDeal[i]), "Rule '" + DealName(slotDeal[i]) + "': " + how + ".", how)
 	ElseIf slotStrikes[i] >= 3
 		; PETPLAY-AI (0.20.0): в AI-режиме нарушение - не вердикт. Счётчик
 		; дальше не ломает сделку: она остаётся идущей (фаза 1, таймер идёт),
@@ -3762,6 +3807,14 @@ Function Tick()
 			If slotPhase[i] == 1
 				CheckSlot(i)
 			EndIf
+			; PETPLAY-AI (0.42.0): правило, которое Petplay только что рвёт сам
+			; (срок настал - CheckSlot выше мог поставить фазу 3 этим же ходом;
+			; сорвано раньше), в AI-режиме закрывается тем же тиком - без
+			; нарушения и без трёх часов ожидания (MPNFailClose). Фазу спрашивает
+			; простой массив: вне AI-режима и у прочих слотов хранилище не звано
+			If slotPhase[i] == 3
+				MPNFailClose(i)
+			EndIf
 		EndIf
 		i += 1
 	EndWhile
@@ -3799,7 +3852,12 @@ Function Tick()
 	i = 0
 	While i < MAX_SLOTS
 		If slotDeal[i] > 0 && slotPhase[i] >= 2 && i != talkSlot && Utility.GetCurrentGameTime() > slotEnd[i] + 3.0 / 24.0
-			If slotPhase[i] == 3
+			; PETPLAY-AI (0.42.0): в AI-режиме сорванное правило закрывается как
+			; проваленное (и уже закрыто было тиком выше, если не стояло в слоте
+			; разговора) - нарушения-«долга» больше нет
+			If MPNFailClose(i)
+				; closed as failed
+			ElseIf slotPhase[i] == 3
 				Offense("broken deal")
 			Else
 				; PETPLAY-AI: в AI-режиме без ванильного тоста - нейросеть узнаёт
@@ -4129,6 +4187,27 @@ Bool Function MPN_AIOn()
 	Return StorageUtil.GetIntValue(None, "MPN_AI", 0) == 1
 EndFunction
 
+; PETPLAY-AI (0.28.1): версия наших файлов для Mothra's Petplay. По ней мост
+; (MPN_Bridge.MPReady) отличает "Petplay стоит, а файлов ServitudeNet для него
+; нет" (мод ставили без модуля интеграции) от "Petplay не установлен": без
+; этой проверки мост звал бы несуществующие MPN_DealCatalog и прочие - по
+; ошибке движка на каждом тике. Поднимать при всяком изменении, от которого
+; зависит мост.
+; PETPLAY-AI (0.28.2): ответ - ЗАПИСЬ, не возвращаемое значение. Мост пишет
+; случайное число (StorageUtil "MPN_PatchAsk" на None) и зовёт эту функцию;
+; она записывает "MPN_PatchAsk" * 10 + уровень в "MPN_PatchAnswer" (тоже на
+; None). Функции нет - записи нет, и число не совпадёт: от того, что движок
+; кладёт в результат неудавшегося вызова, ничего не зависит (числовой вариант
+; в прогоне без наших файлов ответил "на месте"). Уровень - последняя цифра
+; ответа (здесь 2); держать в согласии с MPN_State.PatchLevel.
+; PETPLAY-AI (0.32.0): уровень 2 - строки законов и их запись знают копию
+; значений тумблера "Laws and registration mechanic" (MPN_LawsCopied, MPN_LawShown).
+; PETPLAY-AI (0.33.0): уровень 3 - CompleteDealAI без +bond (bond - число
+; ядра ServitudeNet), bond самого Petplay заморожен в AI-режиме (pc_Owner.AddBond).
+Function MPN_PatchLevel()
+	StorageUtil.SetIntValue(None, "MPN_PatchAnswer", StorageUtil.GetIntValue(None, "MPN_PatchAsk", 0) * 10 + 3)
+EndFunction
+
 ; PETPLAY-AI (0.10.0): гейт сцен-реплик. В AI-режиме ванильные messagebox'ы
 ; сцен (реплики владельца, слова двора, сторибиты) не показываются: вместо
 ; них мост получает ModEvent "MPN_SceneLine" и решает сам (тихое событие в
@@ -4218,12 +4297,36 @@ Function MPNNotifyDealPhase(Int i)
 		ph = "broken"
 	EndIf
 	; одна строка "фаза|сделка" + слот числом (ModEvent надёжно несёт S+F)
+	; PETPLAY-AI (0.40.2): имя - какое видит владелец (MPN_RuleName)
 	Int h = ModEvent.Create("MPN_DealPhase")
 	If h
-		ModEvent.PushString(h, ph + "|" + DealName(slotDeal[i]))
+		ModEvent.PushString(h, ph + "|" + MPN_RuleName(slotDeal[i]))
 		ModEvent.PushFloat(h, i as Float)
 		ModEvent.Send(h)
 	EndIf
+EndFunction
+
+; PETPLAY-AI (0.42.0): правило, которое Petplay рвёт САМ (фаза 3: правило-
+; задача не выполнено в срок; правило о еде - с первого куска), в AI-режиме
+; закрывается тем же мигом. До 0.42.0 оно стояло «сорвано» ещё три игровых
+; часа после своего конца и только потом поднимало висящее нарушение
+; («has offended you») - та механика убрана из ServitudeNet целиком (слово
+; пользователя 25.12.2026: висящего нарушения не должно быть у нас вообще).
+; Здесь: одно уведомление мосту (фаза broken - владелец слышит «failed»),
+; одна строка игроку, слот свободен - правило больше не держит места в
+; лимите и не закрывает повторную постановку. Вне AI-режима, не фаза 3,
+; либо слот занят разговором самого мода - False, ничего не меняется.
+; why - добавка к строке игроку с причиной едой (ею зовёт AteSomething:
+; ": you ate <предмет>"); пусто - срок настал. Новых членов скрипта нет
+Bool Function MPNFailClose(Int i, String why = "")
+	If !MPN_AIOn() || i < 0 || i >= MAX_SLOTS || slotDeal[i] <= 0 || slotPhase[i] != 3 || i == talkSlot
+		Return False
+	EndIf
+	MPNNotifyDealPhase(i)
+	Debug.Notification("[ServitudeNet] The rule '" + MPN_RuleName(slotDeal[i]) + "' is failed" + why + " - the rule is closed.")
+	lib.log("[deals] failed, closed at once: " + DealName(slotDeal[i]) + why)
+	ClearSlot(i)
+	Return True
 EndFunction
 
 ; Питомец попросил через обычное диалоговое меню мода ("хочу провести время с
@@ -4314,12 +4417,18 @@ EndFunction
 
 ; Найти id сделки по имени из меню (точное имя, начало имени или вхождение).
 ; 0 = не найдено.
+; PETPLAY-AI (0.40.0): сначала - точное имя, какое видит владелец (для трюка
+; "Sex" оно короче имени плагина; прежнее имя владелец мог помнить)
+; PETPLAY-AI (0.40.2): так же - для правил "Sell yourself" и "Humiliate yourself"
 Int Function DealIdByName(String nm)
 	If nm == ""
 		Return 0
 	EndIf
 	Int id = 1
 	While id <= NUM_DEALS
+		If MPN_RuleName(id) == nm
+			Return id
+		EndIf
 		String n = DealName(id)
 		If n == nm
 			Return id
@@ -4359,7 +4468,8 @@ String Function ApplyDealAI(Int id)
 	EndIf
 	; PETPLAY-AI (0.14.0): причина блока - та же функция, что строит каталог
 	; (MPN_DealBlockReason: вес MCM, место тяжёлого бондажа, DealUsable, слот
-	; устройства, окно повторов); тексты прежние, дословно
+	; устройства); тексты прежние, дословно. 0.42.0: окно повторов - причина
+	; ядра (MPN_Blocks.CoreBlock), маршрутизатор моста проверяет её до сюда
 	String why = MPN_DealBlockReason(id)
 	If why != ""
 		Return MPN_Blocks.BlockText(why)
@@ -4385,7 +4495,10 @@ String Function ApplyDealAI(Int id)
 	Return ""
 EndFunction
 
-; ИИ признаёт сделку выполненной: снять устройство, награда, +bond (зеркало TalkDone).
+; ИИ признаёт сделку выполненной: снять устройство, награда (зеркало TalkDone).
+; PETPLAY-AI (0.33.0): без +bond - решение пользователя: bond для ИИ - число
+; ядра ServitudeNet, завершение правила на него не влияет; bond самого Petplay
+; в AI-режиме заморожен (pc_Owner.AddBond).
 String Function CompleteDealAI(Int slot)
 	If slot < 0 || slot >= MAX_SLOTS || slotDeal[slot] <= 0
 		Return "no rule in that slot"
@@ -4393,9 +4506,6 @@ String Function CompleteDealAI(Int slot)
 	ClearSlot(slot)
 	GiveReward()
 	RewardMoment()
-	If OwnerQ()
-		OwnerQ().AddBond(3.0, "deal kept")
-	EndIf
 	If PetNow()
 		Reward(PetBowl(), 1, 0, False)
 	EndIf
@@ -4428,7 +4538,7 @@ String Function MPN_DealsText()
 	Int i = 0
 	While i < MAX_SLOTS
 		If slotDeal[i] > 0
-			String one = DealName(slotDeal[i])
+			String one = MPN_RuleName(slotDeal[i])
 			If slotPhase[i] == 2
 				one = one + " - no longer in effect, awaiting your word"
 			ElseIf slotPhase[i] == 3
@@ -4454,7 +4564,7 @@ String[] Function MPN_DealLines()
 	Int i = 0
 	While i < MAX_SLOTS
 		If slotDeal[i] > 0
-			String one = DealName(slotDeal[i])
+			String one = MPN_RuleName(slotDeal[i])
 			If slotPhase[i] == 2
 				one = one + " - no longer in effect, awaiting your word"
 			ElseIf slotPhase[i] == 3
@@ -4485,33 +4595,15 @@ Function MPNNotifyDealClosed(Int i)
 	EndIf
 	Int h = ModEvent.Create("MPN_DealPhase")
 	If h
-		ModEvent.PushString(h, "closed|" + DealName(slotDeal[i]))
+		ModEvent.PushString(h, "closed|" + MPN_RuleName(slotDeal[i]))
 		ModEvent.PushFloat(h, i as Float)
 		ModEvent.Send(h)
 	EndIf
 EndFunction
 
-; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits"): сделка была среди
-; последних N приказов владельца (настройка игрока, список "MPN_Barred"
-; публикует мост из истории "MPN_Hist" - записи "deal|имя"). Такую сделку
-; меню не показывает, а ApplyDealAI честно отвергает. N = 0: ничего не barred.
-; PETPLAY-AI (0.21.0): мгновенные сделки - для владельца трюки, и в истории
-; они записаны словом "trick|имя" (MPN_Actions.DoTrick).
-Bool Function MPN_DealBarred(Int id)
-	String want = "deal|" + DealName(id)
-	If DealInstant(id)
-		want = "trick|" + DealName(id)
-	EndIf
-	Int n = StorageUtil.StringListCount(None, "MPN_Barred")
-	Int i = 0
-	While i < n
-		If StorageUtil.StringListGet(None, "MPN_Barred", i) == want
-			Return True
-		EndIf
-		i += 1
-	EndWhile
-	Return False
-EndFunction
+; PETPLAY-AI (0.42.0): барьер повторов (MPN_DealBarred - "deal|имя" / "trick|имя"
+; в списке MPN_Barred) из патча убран: окно повторов - ОДНА проверка ядра
+; (MPN_Blocks.CoreBlock, код repeat) для ивента любого источника и вида.
 
 ; PETPLAY-AI: причина "сделку предложить нельзя" ГОЛОСОМ ВЛАДЕЛЬЦА для био.
 ; Ванильный WhyNoDeal написан для игрока ("your spouse is busy", "spouse not
@@ -4546,73 +4638,159 @@ EndFunction
 ; одну строку; смысл сверен с ванильными офферами. Ванильная реплика при
 ; оффере остаётся сцене сделки (её произносит владелец своим словом).
 ; id 27 (Strip naked, fallback) в меню не попадает - не описываем.
+; PETPLAY-AI (0.40.1): каждая строка начинается с заглавной буквы, число -
+; цифрой (слово пользователя 25.12.2026) - в том числе у правил-устройств,
+; которые с 0.34.2 ведёт ядро (строки остаются на случай, если правило
+; снова покажется из плагина).
 String Function MPN_DealOneLiner(Int id)
 	If id == 1
-		Return "silence your pet with a gag for twelve hours"
+		Return "Silence your pet with a gag for 12 hours"
 	ElseIf id == 2
-		Return "cuff your pet's wrists and ankles for twelve hours"
+		Return "Cuff your pet's wrists and ankles for 12 hours"
 	ElseIf id == 3
-		Return "put pretty piercings on your pet's chest for twelve hours"
+		Return "Put pretty piercings on your pet's chest for 12 hours"
 	ElseIf id == 4
-		Return "put a piercing somewhere only you will see, for twelve hours"
+		Return "Put a piercing somewhere only you will see, for 12 hours"
 	ElseIf id == 5
-		Return "blindfold your pet for twelve hours"
+		Return "Blindfold your pet for 12 hours"
 	ElseIf id == 6
-		Return "have your pet totter in bondage boots for twelve hours"
+		Return "Have your pet totter in bondage boots for 12 hours"
 	ElseIf id == 7
-		Return "dress your pet's hands in bondage gloves for twelve hours"
+		Return "Dress your pet's hands in bondage gloves for 12 hours"
 	ElseIf id == 8
-		Return "take your pet's fingers away - mittens for twelve hours"
+		Return "Take your pet's fingers away - mittens for 12 hours"
 	ElseIf id == 9
-		Return "strap your pet up in a harness for twelve hours"
+		Return "Strap your pet up in a harness for 12 hours"
 	ElseIf id == 10
-		Return "lace your pet into a corset for twelve hours"
+		Return "Lace your pet into a corset for 12 hours"
 	ElseIf id == 11
-		Return "hood your pet for twelve hours"
+		Return "Hood your pet for 12 hours"
 	ElseIf id == 12
-		Return "clamp your pet's nipples for twelve hours"
+		Return "Clamp your pet's nipples for 12 hours"
 	ElseIf id == 13
-		Return "plug your pet - the plug stays in for twelve hours"
+		Return "Plug your pet - the plug stays in for 12 hours"
 	ElseIf id == 14
-		Return "hobble your pet with a skirt - little steps for twelve hours"
+		Return "Hobble your pet with a skirt - little steps for 12 hours"
 	ElseIf id == 15
-		Return "shackle your pet's ankles so they can't run off, for twelve hours"
+		Return "Shackle your pet's ankles so they can't run off, for 12 hours"
 	ElseIf id == 16
-		Return "bind your pet's arms behind them in an armbinder for twelve hours"
+		Return "Bind your pet's arms behind them in an armbinder for 12 hours"
 	ElseIf id == 17
-		Return "bind your pet's arms elbows-together for twelve hours"
+		Return "Bind your pet's arms elbows-together for 12 hours"
 	ElseIf id == 18
-		Return "make your pet carry a yoke for twelve hours"
+		Return "Make your pet carry a yoke for 12 hours"
 	ElseIf id == 19
-		Return "dress your pet in a full pet suit for twelve hours"
+		Return "Dress your pet in a full pet suit for 12 hours"
 	ElseIf id == 20
-		Return "keep your pet out of mischief in a straitjacket for twelve hours"
+		Return "Keep your pet out of mischief in a straitjacket for 12 hours"
 	ElseIf id == 21
-		Return "have your pet crawl on all fours in every town, plug in, for twelve hours"
+		Return "Have your pet crawl on all fours in every town, plug in, for 12 hours"
 	ElseIf id == 22
-		Return "keep your pet naked in town for twelve hours - show everyone what's yours"
+		Return "Keep your pet naked in town for 12 hours - show everyone what's yours"
 	ElseIf id == 23
-		Return "have your pet earn their keep - sell themselves to 1 new client"
+		; PETPLAY-AI (0.40.0): по коду - N партнёров из настройки Petplay ("Carry
+		; your weight: clients", 1-10, по умолчанию 3): считается каждая сцена
+		; SexLab с новым партнёром; денег никто не платит. Прежде было "1 new client"
+		String partners = " new partners within 12 hours"
+		If SellTarget == 1
+			partners = " new partner within 12 hours"
+		EndIf
+		Return "Have your pet have sex with " + SellTarget + partners
 	ElseIf id == 24
-		Return "hand your pet two bottles of skooma to finish within twelve hours"
+		Return "Hand your pet 2 bottles of skooma to finish within 12 hours"
 	ElseIf id == 25
-		Return "have your pet drink both bottles of lactacid within twelve hours"
+		Return "Have your pet drink both bottles of lactacid within 12 hours"
 	ElseIf id == 26
-		Return "loosen your pet up - three drinks to finish within twelve hours"
+		Return "Loosen your pet up - 3 drinks to finish within 12 hours"
 	ElseIf id == 28
-		Return "take your pet right here and now"
+		Return "Take your pet right here and now"
 	ElseIf id == 29
-		Return "watch your pet play with themselves for you"
+		Return "Watch your pet play with themselves for you"
 	ElseIf id == 30
-		Return "have your pet beg the next stranger to raid their pockets"
+		Return "Have your pet beg the next stranger to raid their pockets"
 	ElseIf id == 31
-		Return "put your pet on a fast - no food at all for twenty-four hours"
+		; PETPLAY-AI (0.40.0): по коду петбоул (pet food) пост разрешён - ломает
+		; правило любая другая еда
+		; PETPLAY-AI (0.40.1): из списков владельца правило выведено
+		; (MPN_DealCovered) - слово пользователя 25.12.2026: раз петбоул
+		; разрешён, такого события не нужно. Строка остаётся для rules-записи
+		; старого сейва, где оно ещё идёт
+		Return "Put your pet on a fast - nothing but pet food for 24 hours"
 	ElseIf id == 32
-		Return "feed your pet only from your hand for twelve hours"
+		; PETPLAY-AI (0.40.0): по коду правило даёт один петбоул, и двенадцать
+		; часов питомец не ест ничего, кроме петбула ("из руки" в коде нет);
+		; прежний текст "feed your pet only from your hand" лгал
+		Return "Let your pet eat nothing but pet food for 12 hours"
 	ElseIf id == 33
-		Return "sit your pet down and watch them finish every bite of a big meal"
+		; PETPLAY-AI (0.40.0): формулировка пользователя: правило даёт три
+		; петбула, они должны быть съедены; правило идёт свои 12 часов и раньше
+		; не кончается. "On all fours" код не требует - при еде играется
+		; трёхсекундное вставание на колени (решение пользователя - оставить)
+		Return "Make your pet eat 3 bowls of pet food on all fours in the next 12 hours"
 	EndIf
 	Return ""
+EndFunction
+
+; PETPLAY-AI (0.40.0): имя трюка, какое видит владелец. "Sex with your spouse"
+; -> "Sex" (слово пользователя 24.12.2026: питомец - не супруг). Списки,
+; отказы, история, "выключен" и кулдаун идут по этому имени; сам плагин зовёт
+; сделку по её id и своему имени (DealName не тронут - его читает сам Petplay).
+; Прочие имена - как в плагине.
+String Function MPN_TrickName(Int id)
+	String n = DealName(id)
+	If n == "Sex with your spouse"
+		Return "Sex"
+	EndIf
+	Return n
+EndFunction
+
+; Пары "старое|новое" для переноса настроек старого сейва (разбирает мост, один раз).
+String[] Function MPN_TrickRenames()
+	String[] r = Utility.CreateStringArray(1)
+	r[0] = "Sex with your spouse|Sex"
+	Return r
+EndFunction
+
+; PETPLAY-AI (0.40.2): имя правила Petplay, какое видит владелец. Два правила
+; показываются коротко (слово пользователя 25.12.2026): "Carry your weight
+; (sell yourself)" -> "Sell yourself", "Humiliate yourself (towns)" ->
+; "Humiliate yourself". Списки, отказы, история, "выключен" и кулдаун идут по
+; этому имени; сам плагин знает сделку по её id и своему имени (DealName не
+; тронут - его читает сам Petplay в своих сообщениях игроку и в логе).
+; Мгновенная сделка (трюк) - имя трюка (MPN_TrickName). Прочие - как в плагине.
+String Function MPN_RuleName(Int id)
+	If DealInstant(id)
+		Return MPN_TrickName(id)
+	EndIf
+	String n = DealName(id)
+	If n == "Carry your weight (sell yourself)"
+		Return "Sell yourself"
+	ElseIf n == "Humiliate yourself (towns)"
+		Return "Humiliate yourself"
+	EndIf
+	Return n
+EndFunction
+
+; Пары "старое|новое" правил для переноса настроек старого сейва (разбирает
+; мост, один раз - флаг "MPN_KeysMigrated|renames2").
+String[] Function MPN_RuleRenames()
+	String[] r = Utility.CreateStringArray(2)
+	r[0] = "Carry your weight (sell yourself)|Sell yourself"
+	r[1] = "Humiliate yourself (towns)|Humiliate yourself"
+	Return r
+EndFunction
+
+; PETPLAY-AI (0.40.0): чем для владельца кончается постановка правила Petplay -
+; срок по коду (DEAL_HOURS = 12; "No food", kind 11 - 24 часа). Устройств ни
+; у одного правила наших списков нет: все правила-устройства ведёт ядро
+; (SN_Rules.Replaces), "Nipple clamps" скрыта (MissingRequirement) - слова
+; "locked" и "devices" здесь быть не должно (слово пользователя 24.12.2026)
+; PETPLAY-AI (0.40.1): срок - числом (слово пользователя 25.12.2026)
+String Function MPN_RuleSetLine(Int id)
+	If DealKind(id) == 11
+		Return "set on the pet for 24 hours"
+	EndIf
+	Return "set on the pet for 12 hours"
 EndFunction
 
 ; PETPLAY-AI: фолбэк для сделок без однострочника (новая сделка в новой
@@ -4631,31 +4809,24 @@ EndFunction
 ; и действие (ApplyDealAI) - дублей "пул + гейт" нет. Тексты - прежние
 ; отказы, дословно; коды причин читает ядро (MPN_Blocks) для диагностики.
 ; Порядок проверок - прежний: вес MCM, место тяжёлого бондажа, DealUsable,
-; слот устройства, окно повторов.
+; слот устройства. PETPLAY-AI (0.42.0): окно повторов отсюда ушло - его
+; проверяет ядро (MPN_Blocks.CoreBlock, код repeat) до всякого источника
 String Function MPN_DealBlockReason(Int id)
 	; выключена в MCM Petplay (вес 0) - для игрока это "switched off by you"
+	; PETPLAY-AI (0.40.0): имя в отказе - какое видит владелец (MPN_TrickName)
+	; PETPLAY-AI (0.40.2): для правила и трюка - MPN_RuleName (трюк она зовёт MPN_TrickName)
 	If DealWeight[id] <= 0
-		Return "off|'" + DealName(id) + "' cannot be used right now"
+		Return "off|'" + MPN_RuleName(id) + "' cannot be used right now"
 	ElseIf DealKind(id) == 2 && !InCityOrHome()
 		Return "place|heavy bondage only in a city, town or home"
 	ElseIf !DealUsable(id)
-		Return "busy|'" + DealName(id) + "' cannot be used right now"
+		Return "busy|'" + MPN_RuleName(id) + "' cannot be used right now"
 	EndIf
 	; PETPLAY-AI: слот устройства занят - отказ ДО применения, чтобы ничего
 	; не попадало в инвентарь и событие не врало
 	String blocked = MPN_DealBlocked(id)
 	If blocked != ""
 		Return "busy|" + blocked
-	EndIf
-	; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits"): сделка была
-	; в последних N приказах владельца - в скоупе её нет; если нейросеть
-	; всё же вызвала по памяти - честный отказ
-	If MPN_DealBarred(id)
-		; PETPLAY-AI (0.21.0): мгновенная сделка - трюк, отказ словами трюка
-		If DealInstant(id)
-			Return "repeat|you had this trick not long ago - reach for something else"
-		EndIf
-		Return "repeat|you set this rule not long ago - reach for something else"
 	EndIf
 	Return ""
 EndFunction
@@ -4694,8 +4865,53 @@ EndFunction
 ; списка DD для зажимов). Та же функция стоит в DealUsable - такое правило и нам
 ; выдать нельзя. Прежние исключения по одной сделке (0.22.3, 0.23.1) отсюда
 ; ушли; новые случаи MP закроет сам (решение пользователя 2026-12-17).
+; PETPLAY-AI (0.40.1): сделка ВНЕ нашего покрытия - её нет в каталоге, а
+; вызов по имени получает отказ маршрута ("You know no rule called ...";
+; мост ищет имя в массиве вида, а строки такой там больше нет).
+; No food (31): по коду плагина во время этого правила есть из петбула
+; (pet food) РАЗРЕШЕНО - AteSomething разбирает петбоул до проверки правил
+; еды; правило ломает любая другая еда. Условие пользователя 25.12.2026:
+; "если там правда позволяется есть pet bowl, то вообще удалить этот
+; ивент". Единственное правило про еду остаётся - Only from my hand (32).
+; Код самого Petplay не тронут; правило, уже стоящее на питомце в старом
+; сейве, доживёт свой срок.
+Bool Function MPN_DealCovered(Int id)
+	If id == 31
+		Return False
+	EndIf
+	Return True
+EndFunction
+
+; PETPLAY-AI (0.41.1): мод, которого сделке нужен, а в этой сборке его нет -
+; Lactacid без Milk Mod Economy. "" = всего хватает. Такую сделку каталог
+; больше не прячет (MPN_DealOffered): она стоит серым, "Requires …" -
+; требование объявлено ядру (MPN_Blocks.Requires в MPN_DealCatalog), отказывает
+; ядро. Скрытое НЕ из-за мода (сделка 21, убранная автором; устройство без
+; списка в DD) так и остаётся скрытым - это решает MissingRequirement, он же
+; по-прежнему стоит в DealUsable: собственный путь Mothra's Petplay не тронут
+String Function MPN_DealMissing(Int id)
+	If id == 25 && !MmeInstalled()
+		Return "Milk Mod Economy"
+	EndIf
+	Return ""
+EndFunction
+
 Bool Function MPN_DealOffered(Int id)
-	Return MissingRequirement(id) == ""
+	; PETPLAY-AI (0.41.1): сделка, которой не хватает мода, предлагается тоже
+	Return MPN_DealCovered(id) && (MissingRequirement(id) == "" || MPN_DealMissing(id) != "")
+EndFunction
+
+; PETPLAY-AI (0.36.0): правило-устройство, которое ядро теперь ведёт само
+; (SN_Rules.Replaces - и под прежними именами MP), здесь не считается вовсе:
+; до 0.36.0 каталог собирал строку каждой такой сделки (текст предложения,
+; причина блока со всеми проверками DealUsable), а мост выбрасывал её после
+; (WithoutCoreRules) - девятнадцать сделок из тридцати трёх. Мост фильтрует
+; по-прежнему - эта проверка только экономит работу
+Bool Function MPN_DealOurs(Int id)
+	; PETPLAY-AI (0.40.2): здесь осталось ИМЯ ПЛАГИНА - SN_Rules.Replaces сверяет
+	; имена правил-устройств, как их зовёт Petplay; переименованные правила (23,
+	; 30) устройствами не являются
+	Return SN_Rules.Replaces(DealName(id))
 EndFunction
 
 String[] Function MPN_DealCatalog()
@@ -4703,14 +4919,18 @@ String[] Function MPN_DealCatalog()
 	String[] rows = Utility.CreateStringArray(0)
 	Int id = 1
 	While id <= NUM_DEALS
-		If id != STRIP_DEAL && !DealInstant(id) && MPN_DealOffered(id)
+		If id != STRIP_DEAL && !DealInstant(id) && !MPN_DealOurs(id) && MPN_DealOffered(id)
 			String one = MPN_DealOneLiner(id)
 			If one == ""
 				one = MPN_OneLineDeal(OfferText(id))
 			EndIf
-			String line = DealName(id) + " - " + one
+			; PETPLAY-AI (0.40.2): имя строки - какое видит владелец (MPN_RuleName)
+			String nm = MPN_RuleName(id)
+			String line = nm + " - " + one
 			rows = Utility.ResizeStringArray(rows, rows.Length + 1)
-			rows[rows.Length - 1] = MPN_Blocks.Row(DealName(id), MPN_DealTags(id), MPN_DealBlockReason(id), line)
+			rows[rows.Length - 1] = MPN_Blocks.Row(nm, MPN_DealTags(id), MPN_DealBlockReason(id), line)
+			; PETPLAY-AI (0.41.1): требование сделки модом - объявляется ядру (пустое имя стирает ключ)
+			MPN_Blocks.Requires("rule", nm, MPN_DealMissing(id))
 		EndIf
 		id += 1
 	EndWhile
@@ -4720,8 +4940,10 @@ EndFunction
 ; PETPLAY-AI (0.21.0): КАТАЛОГ трюков - мгновенные сделки MP (DealInstant:
 ; Sex with your spouse, Solo show). Для владельца это не правила, а разовые
 ; действия вида trick: происходят сразу и слота не занимают. Формат строк и
-; причина блока - те же, что у правил (MPN_DealBlockReason: вес MCM, DealUsable,
-; окно повторов); тегов нет. Стартует трюк тот же ApplyDealAI.
+; причина блока - те же, что у правил (MPN_DealBlockReason: вес MCM, DealUsable);
+; тегов нет. Стартует трюк тот же ApplyDealAI.
+; PETPLAY-AI (0.40.0): имя строки - какое видит владелец (MPN_TrickName:
+; "Sex with your spouse" в списках - "Sex")
 String[] Function MPN_TrickCatalog()
 	Setup()
 	String[] rows = Utility.CreateStringArray(0)
@@ -4732,9 +4954,10 @@ String[] Function MPN_TrickCatalog()
 			If one == ""
 				one = MPN_OneLineDeal(OfferText(id))
 			EndIf
-			String line = DealName(id) + " - " + one
+			String nm = MPN_TrickName(id)
+			String line = nm + " - " + one
 			rows = Utility.ResizeStringArray(rows, rows.Length + 1)
-			rows[rows.Length - 1] = MPN_Blocks.Row(DealName(id), "", MPN_DealBlockReason(id), line)
+			rows[rows.Length - 1] = MPN_Blocks.Row(nm, "", MPN_DealBlockReason(id), line)
 		EndIf
 		id += 1
 	EndWhile
@@ -4761,8 +4984,12 @@ EndFunction
 ; "Laws for a Person"): строки без значения, страницу интересует только подпись.
 
 ; Порядок настроек на панели
+; PETPLAY-AI (0.42.2): +13 строк - настройки MCM MP, которые формируют наши ивенты и лежали
+; только в его MCM (аудит 2026-12-26, решение пользователя): Walkies - "No fast travel";
+; категория Rules - "Carry your weight: clients" (число клиентов правила Sell yourself);
+; категория Errands - страница Pet Quests без весов (веса - дело правки AI-режима)
 String[] Function MPN_SettingIds()
-	String[] ids = Utility.CreateStringArray(32)
+	String[] ids = Utility.CreateStringArray(45)
 	ids[0] = "waitmode"
 	ids[1] = "timescale"
 	ids[2] = "pillories"
@@ -4773,28 +5000,41 @@ String[] Function MPN_SettingIds()
 	ids[7] = "goldmax"
 	ids[8] = "walkmin"
 	ids[9] = "walkmax"
-	ids[10] = "observe"
-	ids[11] = "lawson"
-	ids[12] = "lawheadpet"
-	ids[13] = "petlaw0"
-	ids[14] = "petlaw1"
-	ids[15] = "petlaw2"
-	ids[16] = "petlaw3"
-	ids[17] = "petlaw4"
-	ids[18] = "petlaw5"
-	ids[19] = "petlaw6"
-	ids[20] = "peepet"
-	ids[21] = "lawheadperson"
-	ids[22] = "personlaw0"
-	ids[23] = "personlaw1"
-	ids[24] = "personlaw2"
-	ids[25] = "personlaw3"
-	ids[26] = "personlaw4"
-	ids[27] = "personlaw5"
-	ids[28] = "personlaw6"
-	ids[29] = "peeperson"
-	ids[30] = "lawinterval"
-	ids[31] = "lawwarn"
+	ids[10] = "travel"
+	ids[11] = "observe"
+	ids[12] = "clients"
+	ids[13] = "pqdevhead"
+	ids[14] = "pqdev"
+	ids[15] = "pqdevmax"
+	ids[16] = "pqkeep"
+	ids[17] = "pqgoldhead"
+	ids[18] = "pqgoldmin"
+	ids[19] = "pqgoldmax"
+	ids[20] = "pqtome"
+	ids[21] = "pqjewel"
+	ids[22] = "pqbreedhead"
+	ids[23] = "pqpair"
+	ids[24] = "lawson"
+	ids[25] = "lawheadpet"
+	ids[26] = "petlaw0"
+	ids[27] = "petlaw1"
+	ids[28] = "petlaw2"
+	ids[29] = "petlaw3"
+	ids[30] = "petlaw4"
+	ids[31] = "petlaw5"
+	ids[32] = "petlaw6"
+	ids[33] = "peepet"
+	ids[34] = "lawheadperson"
+	ids[35] = "personlaw0"
+	ids[36] = "personlaw1"
+	ids[37] = "personlaw2"
+	ids[38] = "personlaw3"
+	ids[39] = "personlaw4"
+	ids[40] = "personlaw5"
+	ids[41] = "personlaw6"
+	ids[42] = "peeperson"
+	ids[43] = "lawinterval"
+	ids[44] = "lawwarn"
 	Return ids
 EndFunction
 
@@ -4860,6 +5100,29 @@ Function MPN_LawBountySet(Int li, Int v)
 	EndIf
 EndFunction
 
+; PETPLAY-AI (0.32.0): законы стоят на "allowed" копией (пауза мода, 0.23.0, или
+; тумблер "Laws and registration mechanic"): живые награды - нули, копия держит значения
+; игрока. Пока копия есть, строка каталога показывает значение копии - то, что
+; вернётся при включении, - и правка пишется в копию (MPN_SetSetting). Копии
+; нет (законы действуют) - живое значение.
+Bool Function MPN_LawsCopied()
+	Return StorageUtil.GetIntValue(None, "MPN_SUSLAW", 0) == 1
+EndFunction
+
+Int Function MPN_LawShown(Int li)
+	If MPN_LawsCopied()
+		Return StorageUtil.GetIntValue(None, "MPN_SUSLAW|" + MPN_LawId(li), MPN_LawBounty(li))
+	EndIf
+	Return MPN_LawBounty(li)
+EndFunction
+
+Int Function MPN_PeeShown(String key, Int live)
+	If MPN_LawsCopied() && StorageUtil.HasIntValue(None, "MPN_SUSLAW|" + key)
+		Return StorageUtil.GetIntValue(None, "MPN_SUSLAW|" + key, live)
+	EndIf
+	Return live
+EndFunction
+
 ; Все законы - на "allowed", прежние значения - в копию (только первый раз)
 Function MPN_LawsSuspend()
 	Setup()
@@ -4916,23 +5179,33 @@ String Function MPN_SetRow(String cat, String id, String type, String label, Str
 EndFunction
 
 ; Текущая строка настройки по id; "" = объекта настройки нет
+; PETPLAY-AI (0.39.0): объекты настройки (конфиг, три слота, PNO) разбирает MPN_SetRowFor. Каталог
+; (MPN_SettingsCatalog) спрашивает их один раз и передаёт; эта функция спрашивает их сама - для
+; одиночной строки (MPN_SetSetting возвращает изменившиеся строки)
+; 0.42.2: так же и поручения (PQ) - категория Errands
 String Function MPN_SetRowById(String id)
 	pp_config c = None
 	If lib
 		c = lib.config
 	EndIf
-	ppc_customEvent08 pe = PillorySlot()
-	ppc_customEvent06 wk = WalkSlot()
-	ppc_customEvent09 jr = JarlSlot()
-	Bool pno = pc_PNO.Installed()
+	Return MPN_SetRowFor(id, c, PillorySlot(), WalkSlot(), JarlSlot(), pc_PNO.Installed(), PQ())
+EndFunction
+
+; PETPLAY-AI (0.39.0): строка настройки по готовым объектам настройки - тело прежнего MPN_SetRowById.
+; До 0.39.0 каталог звал MPN_SetRowById на каждой из 32 строк, и та каждый раз искала квесты Petplay
+; по файлу (Game.GetFormFromFile в WalkSlot / PillorySlot) - 64 поиска за одно открытие панели,
+; секунды под паузой (лог пользователя 23.12: настройки 1,6-2,6 с из посылки 4-6,5 с). Строкам
+; законов слоты не нужны вовсе
+; 0.42.2: шестой объект - поручения (pc_PetQuests, категория Errands); без них строк категории нет
+String Function MPN_SetRowFor(String id, pp_config c, ppc_customEvent08 pe, ppc_customEvent06 wk, ppc_customEvent09 jr, Bool pno, pc_PetQuests pq)
 	Int oh = 0            ; часы у двора - значение MCM показывает через Hrs()
 	Int li = MPN_LawIndex(id)
 	If li >= 0
 		SetupLaws()
 		If li < 7
-			Return MPN_SetRow("Laws", id, "num", CrimeName(li, True), PetBounty[li] as String, "0", "1000", "gold", "", "")
+			Return MPN_SetRow("Laws", id, "num", CrimeName(li, True), MPN_LawShown(li) as String, "0", "1000", "gold", "", "")
 		EndIf
-		Return MPN_SetRow("Laws", id, "num", CrimeName(li - 7, False), PersonBounty[li - 7] as String, "0", "1000", "gold", "", "")
+		Return MPN_SetRow("Laws", id, "num", CrimeName(li - 7, False), MPN_LawShown(li) as String, "0", "1000", "gold", "", "")
 	ElseIf id == "waitmode" && c
 		Return MPN_SetRow("Waiting", id, "choice", "Wait mode", c.selectedWaitMode as String, "", "", "", MPN_WaitModeName(0) + "~" + MPN_WaitModeName(1) + "~" + MPN_WaitModeName(2), "")
 	ElseIf id == "timescale" && c
@@ -4953,9 +5226,36 @@ String Function MPN_SetRowById(String id)
 		Return MPN_SetRow("Walkies", id, "num", "Walk at least", MPN_HoursText(wk.MinHours), "1", "6", "hours", "", "")
 	ElseIf id == "walkmax" && wk
 		Return MPN_SetRow("Walkies", id, "num", "Walk at most", MPN_HoursText(wk.MaxHours), "1", "6", "hours", "", "")
+	ElseIf id == "travel"
+		Return MPN_SetRow("Walkies", id, "toggle", "No fast travel on the leash / errands", (MPN_Blocks.Flag(LeashBlocksTravel)) as String, "", "", "", "", "")
 	ElseIf id == "observe" && jr
 		oh = jr.Hrs()
 		Return MPN_SetRow("Registration", id, "num", "Time on display at court", oh as String, "1", "12", "hours", "", "")
+	ElseIf id == "clients"
+		Return MPN_SetRow("Rules", id, "num", "Sell yourself: clients", SellTarget as String, "1", "10", "", "", "")
+	; 0.42.2: категория Errands - страница Pet Quests MCM MP (подписи дословно оттуда), без весов
+	ElseIf id == "pqdevhead" && pq
+		Return MPN_SetRow("Errands", id, "head", "Dressed for the job", "", "", "", "", "", "")
+	ElseIf id == "pqdev" && pq
+		Return MPN_SetRow("Errands", id, "num", "Chance of devices", pq.DeviceChance as String, "0", "100", "%", "", "")
+	ElseIf id == "pqdevmax" && pq
+		Return MPN_SetRow("Errands", id, "num", "Devices at most", pq.MaxDevices as String, "1", "6", "", "", "")
+	ElseIf id == "pqkeep" && pq
+		Return MPN_SetRow("Errands", id, "toggle", "Devices stay on afterwards", (MPN_Blocks.Flag(pq.KeepDevices)) as String, "", "", "", "", "")
+	ElseIf id == "pqgoldhead" && pq
+		Return MPN_SetRow("Errands", id, "head", "Reward", "", "", "", "", "", "")
+	ElseIf id == "pqgoldmin" && pq
+		Return MPN_SetRow("Errands", id, "num", "Gold at least", pq.GoldMin as String, "0", "1000", "gold", "", "")
+	ElseIf id == "pqgoldmax" && pq
+		Return MPN_SetRow("Errands", id, "num", "Gold at most", pq.GoldMax as String, "0", "1000", "gold", "", "")
+	ElseIf id == "pqtome" && pq
+		Return MPN_SetRow("Errands", id, "num", "Spell tome chance", pq.BookChance as String, "0", "100", "%", "", "")
+	ElseIf id == "pqjewel" && pq
+		Return MPN_SetRow("Errands", id, "num", "Jewelry chance", pq.JewelChance as String, "0", "100", "%", "", "")
+	ElseIf id == "pqbreedhead" && pq
+		Return MPN_SetRow("Errands", id, "head", "Breeding", "", "", "", "", "", "")
+	ElseIf id == "pqpair" && pq
+		Return MPN_SetRow("Errands", id, "num", "Wolves / dogs as a pair", pq.PairChance as String, "0", "100", "%", "", "")
 	ElseIf id == "lawson"
 		Return MPN_SetRow("Laws", id, "toggle", "Laws enforced by guards", (MPN_Blocks.Flag(LawsOn)) as String, "", "", "", "", "")
 	ElseIf id == "lawheadpet"
@@ -4963,9 +5263,9 @@ String Function MPN_SetRowById(String id)
 	ElseIf id == "lawheadperson"
 		Return MPN_SetRow("Laws", id, "head", "Laws for a Person", "", "", "", "", "", "")
 	ElseIf id == "peepet" && pno
-		Return MPN_SetRow("Laws", id, "num", "Relieving yourself in public", PeeBountyPet as String, "0", "1000", "gold", "", "")
+		Return MPN_SetRow("Laws", id, "num", "Relieving yourself in public", MPN_PeeShown("peepet", PeeBountyPet) as String, "0", "1000", "gold", "", "")
 	ElseIf id == "peeperson" && pno
-		Return MPN_SetRow("Laws", id, "num", "Relieving yourself in public", PeeBountyPerson as String, "0", "1000", "gold", "", "")
+		Return MPN_SetRow("Laws", id, "num", "Relieving yourself in public", MPN_PeeShown("peeperson", PeeBountyPerson) as String, "0", "1000", "gold", "", "")
 	ElseIf id == "lawinterval"
 		Return MPN_SetRow("Laws", id, "num", "Guards check every", LawInterval as String, "4", "300", "seconds", "", "")
 	ElseIf id == "lawwarn"
@@ -4984,13 +5284,26 @@ EndFunction
 String[] Function MPN_SettingsCatalog()
 	Setup()
 	SetupLaws()
-	; PETPLAY-AI (0.23.0): на паузе мода законы не действуют - категорию Laws не отдаём
+	; PETPLAY-AI (0.23.0): на паузе мода законы не действуют - категорию Laws не отдаём.
+	; PETPLAY-AI (0.32.0): при выключенных законах и регистрации (тумблер "Laws and
+	; registration" на Settings, ключ MPN_LawsOn) категории остаются на месте (решение
+	; пользователя 2026-12-19): награды показывают сохранённую копию и правятся в неё
 	Bool susp = StorageUtil.GetIntValue(None, "MPN_Suspend", 0) == 1
 	String[] rows = Utility.CreateStringArray(0)
 	String[] ids = MPN_SettingIds()
+	; PETPLAY-AI (0.39.0): объекты настройки - ОДИН раз на весь каталог (см. MPN_SetRowFor)
+	pp_config c = None
+	If lib
+		c = lib.config
+	EndIf
+	ppc_customEvent08 pe = PillorySlot()
+	ppc_customEvent06 wk = WalkSlot()
+	ppc_customEvent09 jr = JarlSlot()
+	Bool pno = pc_PNO.Installed()
+	pc_PetQuests pq = PQ()      ; 0.42.2: категория Errands
 	Int i = 0
 	While i < ids.Length
-		String r = MPN_SetRowById(ids[i])
+		String r = MPN_SetRowFor(ids[i], c, pe, wk, jr, pno, pq)
 		If susp && StringUtil.Find(r, "Laws|") == 0
 			r = ""
 		EndIf
@@ -5017,16 +5330,19 @@ String[] Function MPN_SetSetting(String id, Float v)
 	ppc_customEvent06 wk = WalkSlot()
 	ppc_customEvent09 jr = JarlSlot()
 	Bool pno = pc_PNO.Installed()
+	pc_PetQuests pq = PQ()      ; 0.42.2: категория Errands
 	Int n = 0            ; целое значение в пределах поля
 	Int li = MPN_LawIndex(id)
-	; PETPLAY-AI (0.23.0): на паузе мода законы стоят на "allowed" - запись закона ничего не пишет
+	; PETPLAY-AI (0.23.0): на паузе мода законы стоят на "allowed" - запись закона ничего не пишет.
+	; PETPLAY-AI (0.32.0): законы, выключенные тумблером, тоже стоят на "allowed" копией:
+	; правка пишется в копию и вернётся при включении (MPN_LawsCopied)
 	Bool susp = StorageUtil.GetIntValue(None, "MPN_Suspend", 0) == 1
 	If li >= 0 && !susp
 		n = PapyrusUtil.ClampInt(v as Int, 0, 1000)
-		If li < 7
-			PetBounty[li] = n
+		If MPN_LawsCopied()
+			StorageUtil.SetIntValue(None, "MPN_SUSLAW|" + MPN_LawId(li), n)
 		Else
-			PersonBounty[li - 7] = n
+			MPN_LawBountySet(li, n)
 		EndIf
 		out = MPN_SetAdd(out, MPN_SetRowById(id))
 	ElseIf id == "waitmode" && c
@@ -5088,14 +5404,65 @@ String[] Function MPN_SetSetting(String id, Float v)
 	ElseIf id == "observe" && jr
 		jr.ObserveHours = PapyrusUtil.ClampInt(v as Int, 1, 12)
 		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	; 0.42.2: те же свойства и те же пределы, что пишут Accept / PQSet в MCM MP
+	ElseIf id == "travel"
+		LeashBlocksTravel = v != 0.0
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "clients"
+		SellTarget = PapyrusUtil.ClampInt(v as Int, 1, 10)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqdev" && pq
+		pq.DeviceChance = PapyrusUtil.ClampInt(v as Int, 0, 100)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqdevmax" && pq
+		pq.MaxDevices = PapyrusUtil.ClampInt(v as Int, 1, 6)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqkeep" && pq
+		pq.KeepDevices = v != 0.0
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqgoldmin" && pq
+		n = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		pq.GoldMin = n
+		If pq.GoldMax < n
+			pq.GoldMax = n
+			out = MPN_SetAdd(out, MPN_SetRowById("pqgoldmax"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqgoldmax" && pq
+		n = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		pq.GoldMax = n
+		If pq.GoldMin > n
+			pq.GoldMin = n
+			out = MPN_SetAdd(out, MPN_SetRowById("pqgoldmin"))
+		EndIf
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqtome" && pq
+		pq.BookChance = PapyrusUtil.ClampInt(v as Int, 0, 100)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqjewel" && pq
+		pq.JewelChance = PapyrusUtil.ClampInt(v as Int, 0, 100)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
+	ElseIf id == "pqpair" && pq
+		pq.PairChance = PapyrusUtil.ClampInt(v as Int, 0, 100)
+		out = MPN_SetAdd(out, MPN_SetRowById(id))
 	ElseIf id == "lawson"
 		LawsOn = v != 0.0
 		out = MPN_SetAdd(out, MPN_SetRowById(id))
 	ElseIf id == "peepet" && pno && !susp
-		PeeBountyPet = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		n = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		If MPN_LawsCopied()
+			StorageUtil.SetIntValue(None, "MPN_SUSLAW|peepet", n)
+		Else
+			PeeBountyPet = n
+		EndIf
 		out = MPN_SetAdd(out, MPN_SetRowById(id))
 	ElseIf id == "peeperson" && pno && !susp
-		PeeBountyPerson = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		n = PapyrusUtil.ClampInt(v as Int, 0, 1000)
+		If MPN_LawsCopied()
+			StorageUtil.SetIntValue(None, "MPN_SUSLAW|peeperson", n)
+		Else
+			PeeBountyPerson = n
+		EndIf
 		out = MPN_SetAdd(out, MPN_SetRowById(id))
 	ElseIf id == "lawinterval"
 		LawInterval = PapyrusUtil.ClampInt(v as Int, 4, 300)
@@ -5105,6 +5472,153 @@ String[] Function MPN_SetSetting(String id, Float v)
 		out = MPN_SetAdd(out, MPN_SetRowById(id))
 	EndIf
 	Return out
+EndFunction
+
+; PETPLAY-AI (0.42.2): ЧТО ЕЩЁ СТАВИТ ПРАВКА AI-РЕЖИМА ("Fix other MP settings", она же
+; выполняется при каждой загрузке с AI-режимом и по "Re-apply AI mode"). Аудит MCM MP
+; 2026-12-26: кроме весов, шансов и разговоров (мост, ActivateAIMode) нашим ивентам мешали
+; шесть настроек собственного MCM MP, которых не было ни на нашей панели, ни под кнопкой:
+;  - Allow adultery - его читает наш шлюз сцен pp_eventManager.MPN_CanStartAI: выключенный,
+;    он держал четыре сцены "busy" при любом нашем переключателе контента;
+;  - лимиты возбуждения на сцену (StorageUtil pc_arousal_*) - тот же шлюз, тот же "busy";
+;  - пауза самого MP (Debug -> "Pause Mothra's Petplay"): правила замирали, сцены "busy";
+;  - Default Pet Gear (cuffs / belt / plug): MP сам запирал свои устройства и занимал слоты
+;    наших правил;
+;  - potty breaks (Private Needs) и утренний разговор с похмелья (MI Survival) - стартовали сами.
+; Прежние значения игрока запоминаются один раз (MPN_CH_*, как "Deals at the same time") и
+; возвращаются при выключении AI-режима (мост -> MPN_FixRestore). Пауза не возвращается:
+; MP остаётся распаущен. Приостановку, которую держит другой мод (em.suspender, dhlp-suspend),
+; не трогаем. Ушки и хвост - не трогаем (слово пользователя). Вызовы - только из моста.
+
+; Запомнить прежние значения - один раз за период AI-режима
+Function MPN_FixSave(pp_eventManager em)
+	If lib && lib.config && !StorageUtil.HasIntValue(None, "MPN_CH_allowCheating")
+		StorageUtil.SetIntValue(None, "MPN_CH_allowCheating", (lib.config.allowCheating) as Int)
+	EndIf
+	If !StorageUtil.HasIntValue(None, "MPN_CH_cuffs")
+		StorageUtil.SetIntValue(None, "MPN_CH_cuffs", PetCuffs as Int)
+	EndIf
+	If !StorageUtil.HasIntValue(None, "MPN_CH_belt")
+		StorageUtil.SetIntValue(None, "MPN_CH_belt", ChastityBelt as Int)
+	EndIf
+	If !StorageUtil.HasIntValue(None, "MPN_CH_plug")
+		StorageUtil.SetIntValue(None, "MPN_CH_plug", PetPlug as Int)
+	EndIf
+	If !StorageUtil.HasIntValue(None, "MPN_CH_peeWalks")
+		StorageUtil.SetIntValue(None, "MPN_CH_peeWalks", PeeWalks as Int)
+	EndIf
+	If !StorageUtil.HasIntValue(None, "MPN_CH_hangover")
+		StorageUtil.SetIntValue(None, "MPN_CH_hangover", HangoverTalk as Int)
+	EndIf
+	If em && em.eventList
+		Int i = 0
+		While i < em.eventList.Length && em.eventList[i]
+			String n = em.eventList[i].eventName
+			MPN_ArousalKeep("pc_arousal_minPet_" + n)
+			MPN_ArousalKeep("pc_arousal_maxPet_" + n)
+			MPN_ArousalKeep("pc_arousal_minSpouse_" + n)
+			i += 1
+		EndWhile
+	EndIf
+EndFunction
+
+; Лимит возбуждения, который у игрока стоит, - под его же именем в копию (только первый раз).
+; Ключа нет - "без лимита" (так читает arousalAllows) - и запоминать нечего
+Function MPN_ArousalKeep(String key)
+	If StorageUtil.HasIntValue(None, key) && !StorageUtil.HasIntValue(None, "MPN_CH_ar|" + key)
+		StorageUtil.SetIntValue(None, "MPN_CH_ar|" + key, StorageUtil.GetIntValue(None, key, 0))
+	EndIf
+EndFunction
+
+; Поставить всё как надо нашим ивентам - при каждом включении AI-режима
+Function MPN_FixApply(pp_eventManager em)
+	; Allow adultery - включён: блок таких сцен теперь в ядре, решает наш переключатель контента
+	If lib && lib.config
+		lib.config.allowCheating = True
+	EndIf
+	; лимиты возбуждения - "без ограничений" (так arousalAllows отвечает сразу true);
+	; трогаем только те, что стоят, - отсутствующий ключ и так значит "без лимита"
+	If em && em.eventList
+		Int i = 0
+		While i < em.eventList.Length && em.eventList[i]
+			String n = em.eventList[i].eventName
+			MPN_ArousalNeutral("pc_arousal_minPet_" + n, 0)
+			MPN_ArousalNeutral("pc_arousal_maxPet_" + n, 100)
+			MPN_ArousalNeutral("pc_arousal_minSpouse_" + n, 0)
+			i += 1
+		EndWhile
+	EndIf
+	; пауза самого MP - снять тем же путём, что её снимает MCM (SetPetCollarPaused):
+	; SetPaused(False) сдвигает концы сделок на время паузы и делает тик, тикер брака
+	; запускается снова. Флаг em.suspended - только наш (suspender пуст): чужой мод держит свой
+	If Paused
+		SetPaused(False)
+		If lib && lib.marriage && lib.marriage.IsRunning() && lib.marriage.ticker
+			lib.marriage.ticker.startTicker()
+		EndIf
+	EndIf
+	If em && em.suspended && !em.suspender
+		em.suspended = False
+	EndIf
+	; Default Pet Gear, potty breaks, утренний разговор с похмелья - выкл
+	PetCuffs = False
+	ChastityBelt = False
+	PetPlug = False
+	PeeWalks = False
+	HangoverTalk = False
+EndFunction
+
+Function MPN_ArousalNeutral(String key, Int v)
+	If StorageUtil.HasIntValue(None, key)
+		StorageUtil.SetIntValue(None, key, v)
+	EndIf
+EndFunction
+
+; AI-режим выключен - вернуть игроку его значения, копии снести. Пауза не возвращается
+Function MPN_FixRestore(pp_eventManager em)
+	If StorageUtil.HasIntValue(None, "MPN_CH_allowCheating")
+		If lib && lib.config
+			lib.config.allowCheating = StorageUtil.GetIntValue(None, "MPN_CH_allowCheating", 1) != 0
+		EndIf
+		StorageUtil.UnSetIntValue(None, "MPN_CH_allowCheating")
+	EndIf
+	If StorageUtil.HasIntValue(None, "MPN_CH_cuffs")
+		PetCuffs = StorageUtil.GetIntValue(None, "MPN_CH_cuffs", 0) != 0
+		StorageUtil.UnSetIntValue(None, "MPN_CH_cuffs")
+	EndIf
+	If StorageUtil.HasIntValue(None, "MPN_CH_belt")
+		ChastityBelt = StorageUtil.GetIntValue(None, "MPN_CH_belt", 0) != 0
+		StorageUtil.UnSetIntValue(None, "MPN_CH_belt")
+	EndIf
+	If StorageUtil.HasIntValue(None, "MPN_CH_plug")
+		PetPlug = StorageUtil.GetIntValue(None, "MPN_CH_plug", 0) != 0
+		StorageUtil.UnSetIntValue(None, "MPN_CH_plug")
+	EndIf
+	If StorageUtil.HasIntValue(None, "MPN_CH_peeWalks")
+		PeeWalks = StorageUtil.GetIntValue(None, "MPN_CH_peeWalks", 0) != 0
+		StorageUtil.UnSetIntValue(None, "MPN_CH_peeWalks")
+	EndIf
+	If StorageUtil.HasIntValue(None, "MPN_CH_hangover")
+		HangoverTalk = StorageUtil.GetIntValue(None, "MPN_CH_hangover", 0) != 0
+		StorageUtil.UnSetIntValue(None, "MPN_CH_hangover")
+	EndIf
+	If em && em.eventList
+		Int i = 0
+		While i < em.eventList.Length && em.eventList[i]
+			String n = em.eventList[i].eventName
+			MPN_ArousalBack("pc_arousal_minPet_" + n)
+			MPN_ArousalBack("pc_arousal_maxPet_" + n)
+			MPN_ArousalBack("pc_arousal_minSpouse_" + n)
+			i += 1
+		EndWhile
+	EndIf
+EndFunction
+
+Function MPN_ArousalBack(String key)
+	If StorageUtil.HasIntValue(None, "MPN_CH_ar|" + key)
+		StorageUtil.SetIntValue(None, key, StorageUtil.GetIntValue(None, "MPN_CH_ar|" + key, 0))
+		StorageUtil.UnSetIntValue(None, "MPN_CH_ar|" + key)
+	EndIf
 EndFunction
 
 ; ===========================================================================

@@ -1,6 +1,7 @@
 # ServitudeNet build script.
 # Builds: Papyrus include environment, patched Petplay scripts, bridge scripts,
-# the esp (via Spriggit), the SkyrimNet layer, and a dist zip.
+# the esp (via Spriggit), the SkyrimNet layer, a FOMOD installer (the patched
+# Petplay scripts go in only with an active Mothra's Petplay) and a dist zip.
 #
 # Usage (from anywhere):
 #   powershell -ExecutionPolicy Bypass -File "E:\Claude skyrim mods\MothrasPetplayAI\build\build.ps1"
@@ -17,7 +18,7 @@ param([switch]$CompileOnly)
 $ErrorActionPreference = "Stop"
 
 # --- version (zip name and manifest must stay in step) ---
-$Version = "0.24.4"
+$Version = "0.42.3"
 
 # --- names the player sees: the esp, the archive, the SkyrimNet plugin id (also its folder name) and the Magelight page id
 # (also its folder name). Scripts (MPN_*, plus SN_Furniture), StorageUtil keys and the quest's editor ID keep their names:
@@ -135,6 +136,87 @@ if (Test-Path $Validate) {
 } else {
     Write-Warning "content-validate.exe not found: $Validate"
 }
+
+# --- 4b. FOMOD installer (0.28.0) ---
+# The archive keeps its Data tree at the root, so a manual copy into Data works as before, and gains fomod\ModuleConfig.xml.
+# A mod manager then installs the seven patched Mothra's Petplay scripts only when MothrasPetplay.esp is an active
+# plugin; everything else is the option "Main files". Without Mothra's Petplay those seven files have nothing to carry
+# them and cost a block of startup errors in the log. The lists are built from the files that were really compiled.
+# Shape: one page with two options the player sees at once - "Main files" (always installed) and "Mothra's
+# Petplay events" (ticked by itself when MothrasPetplay.esp is an active plugin, greyed out otherwise). Every
+# install step needs at least one group with one plugin: the FOMOD schema says so, and FOMOD Plus up to v1.15.0
+# stops with "invalid vector subscript" on an empty one. Every entry spells out source and destination with
+# forward slashes, as the FOMOD examples do.
+# The texts of the installer page, as the player reads them. Shown to the user for approval before a build.
+$OptStep  = 'Install'
+$OptGroup = 'Select which parts to install:'
+$OptMain  = 'Main files'
+$OptMainD = 'ServitudeNet itself. Required.'
+$OptPet   = 'Mothra''s Petplay integration'
+$OptPetD  = 'Adds the events from Mothra''s Petplay - requires Mothra''s Petplay 5.16.2.'
+function ConvertTo-XmlText([string]$s) { return $s.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;') }
+$Patched = @("pc_DealsQuest", "pc_Owner", "pc_PetQuests", "pp_eventManager", "ppc_customEvent06", "ppc_customEvent09", "pp_lib")
+foreach ($s in Get-ChildItem (Join-Path $Project "patch") -Filter *.psc) {
+    if ($Patched -notcontains $s.BaseName) { throw "a patch source is missing from the installer's list: $($s.BaseName)" }
+}
+$patchedRel = @()
+$ownRel = @()
+foreach ($f in Get-ChildItem $OutScripts -Filter *.pex) {
+    if ($Patched -contains $f.BaseName) { $patchedRel += ("Scripts/" + $f.Name) } else { $ownRel += ("Scripts/" + $f.Name) }
+}
+if ($patchedRel.Count -ne $Patched.Count) { throw "installer: expected $($Patched.Count) patched scripts, found $($patchedRel.Count)" }
+$xml = New-Object System.Collections.Generic.List[string]
+$xml.Add('<?xml version="1.0" encoding="UTF-8"?>')
+$xml.Add('<config>')
+$xml.Add('  <moduleName>ServitudeNet</moduleName>')
+$xml.Add('  <installSteps>')
+$xml.Add('    <installStep name="' + (ConvertTo-XmlText $OptStep) + '">')
+$xml.Add('      <optionalFileGroups>')
+$xml.Add('        <group name="' + (ConvertTo-XmlText $OptGroup) + '" type="SelectAny">')
+$xml.Add('          <plugins>')
+$xml.Add('            <plugin name="' + (ConvertTo-XmlText $OptMain) + '">')
+$xml.Add('              <description>' + (ConvertTo-XmlText $OptMainD) + '</description>')
+$xml.Add('              <files>')
+$xml.Add('                <folder source="SKSE" destination="SKSE" />')
+$xml.Add('                <folder source="Magelight" destination="Magelight" />')
+$xml.Add('                <file source="' + $EspName + '" destination="' + $EspName + '" />')
+foreach ($r in $ownRel) { $xml.Add('                <file source="' + $r + '" destination="' + $r + '" />') }
+$xml.Add('              </files>')
+$xml.Add('              <typeDescriptor>')
+$xml.Add('                <type name="Required" />')
+$xml.Add('              </typeDescriptor>')
+$xml.Add('            </plugin>')
+$xml.Add('            <plugin name="' + (ConvertTo-XmlText $OptPet) + '">')
+$xml.Add('              <description>' + (ConvertTo-XmlText $OptPetD) + '</description>')
+$xml.Add('              <files>')
+foreach ($r in $patchedRel) { $xml.Add('                <file source="' + $r + '" destination="' + $r + '" />') }
+$xml.Add('              </files>')
+$xml.Add('              <typeDescriptor>')
+$xml.Add('                <dependencyType>')
+$xml.Add('                  <defaultType name="NotUsable" />')
+$xml.Add('                  <patterns>')
+$xml.Add('                    <pattern>')
+$xml.Add('                      <dependencies operator="And">')
+$xml.Add('                        <fileDependency file="MothrasPetplay.esp" state="Active" />')
+$xml.Add('                      </dependencies>')
+$xml.Add('                      <type name="Recommended" />')
+$xml.Add('                    </pattern>')
+$xml.Add('                  </patterns>')
+$xml.Add('                </dependencyType>')
+$xml.Add('              </typeDescriptor>')
+$xml.Add('            </plugin>')
+$xml.Add('          </plugins>')
+$xml.Add('        </group>')
+$xml.Add('      </optionalFileGroups>')
+$xml.Add('    </installStep>')
+$xml.Add('  </installSteps>')
+$xml.Add('</config>')
+$OutFomod = Join-Path $OutEsp "fomod"
+New-Item -ItemType Directory -Force -Path $OutFomod | Out-Null
+[System.IO.File]::WriteAllText((Join-Path $OutFomod "ModuleConfig.xml"), (($xml -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+# A malformed installer config must stop the build here, not the player's mod manager.
+[xml]$fomodCheck = [System.IO.File]::ReadAllText((Join-Path $OutFomod "ModuleConfig.xml"))
+Write-Host ("fomod written: " + $ownRel.Count + " own scripts as Main files, " + $patchedRel.Count + " patched scripts as the Petplay option (ticked only with an active Mothra's Petplay)")
 
 # --- 5. zip ---
 $Zip = Join-Path $Project ("dist\" + $ModName + "-" + $Version + ".zip")

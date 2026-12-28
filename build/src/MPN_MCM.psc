@@ -11,9 +11,7 @@ MPN_Bridge Property Bridge Auto
 
 Int oidAIOn
 Int oidReapply
-Int oidTestOffense
 Int oidTestNudge
-Int oidClearOffense
 Int oidUIKey
 
 Event OnConfigInit()
@@ -79,14 +77,19 @@ EndEvent
 
 ; Единственная вкладка: включение AI-режима, состояние установки, клавиша
 ; панели и служебные кнопки. PETPLAY-AI (0.23.6): хозяин, bond, правила на
-; питомце, нарушение, законы, слайдеры и "Next urge" отсюда ушли - всё это
-; показывает и настраивает панель Magelight. "Re-apply AI mode" и "Clear
-; pending offense" остались: на панели их нет (решение пользователя).
+; питомце, законы, слайдеры и "Next urge" отсюда ушли - всё это показывает и
+; настраивает панель Magelight. "Fix other MP settings" (до 0.38.0 - "Re-apply
+; AI mode") остался: его дублирует кнопка внизу Settings вкладки Petplay на
+; панели, MCM - запасной путь, если панель не открывается.
+; PETPLAY-AI (0.42.0): кнопок нарушения здесь больше нет ("Simulate an
+; offense", "Clear pending offense") - висящего нарушения в моде нет
 Function RenderPage()
     SetCursorPosition(0)
     AddHeaderOption("AI Owner Mode")
 
-    Bool canUse = MPN_State.PetplayInstalled() && MPN_Compat.IsSkyrimNetCompatible()
+    ; PETPLAY-AI (0.28.0): Mothra's Petplay не условие - без него мод работает
+    ; на одном ядре; включать нельзя только без совместимого SkyrimNet
+    Bool canUse = MPN_Compat.IsSkyrimNetCompatible()
     Int flags = OPTION_FLAG_NONE
     If !canUse
         flags = OPTION_FLAG_DISABLED
@@ -98,7 +101,13 @@ Function RenderPage()
         status = SkyrimNetApi.GetBuildVersion()
     EndIf
     AddTextOption("SkyrimNet version:", status)
-    AddTextOption("Mothra's Petplay installed:", BoolText(MPN_State.PetplayInstalled()))
+    ; 0.28.0: "работает в этом сеансе" - как его спрашивает мост (MPReady):
+    ; файл может лежать в Data выключенным, тогда мод работает без Petplay
+    Bool mpReady = False
+    If Bridge
+        mpReady = Bridge.MPReady()
+    EndIf
+    AddTextOption("Mothra's Petplay installed:", BoolText(mpReady))
     AddTextOption("Bridge script:", BoolText(Bridge != None))
 
     SetCursorPosition(1)
@@ -107,10 +116,8 @@ Function RenderPage()
     If !MPN_State.IsOn()
         dbgFlags = OPTION_FLAG_DISABLED
     EndIf
-    oidReapply = AddTextOption("Re-apply AI mode", "Apply", dbgFlags)
-    oidTestOffense = AddTextOption("Simulate an offense (debug)", "Fire", dbgFlags)
+    oidReapply = AddTextOption("Fix other MP settings", "Apply", dbgFlags)
     oidTestNudge = AddTextOption("Nudge the owner now (debug)", "Fire", dbgFlags)
-    oidClearOffense = AddTextOption("Clear pending offense (debug)", "Clear", dbgFlags)
     ; PETPLAY-AI (0.15.0): единственная строка MCM про панель Magelight -
     ; клавиша открытия. Сами функции панели в MCM не дублируются (решение
     ; пользователя).
@@ -132,31 +139,12 @@ Event OnOptionSelect(Int a_option)
     ElseIf a_option == oidReapply
         If MPN_State.IsOn()
             Bridge.ActivateAIMode(True)
-            Debug.Notification("[ServitudeNet] Re-applied.")
-        EndIf
-    ElseIf a_option == oidTestOffense
-        If MPN_State.IsOn() && Bridge
-            ; напрямую через мост - без ModEvent (кнопка обязана работать всегда)
-            Bridge.TestOffense()
+            Debug.Notification("[ServitudeNet] Settings fixed.")
         EndIf
     ElseIf a_option == oidTestNudge
         If MPN_State.IsOn() && Bridge
             Bridge.TestNudge()
         EndIf
-    ElseIf a_option == oidClearOffense
-        ; спасение сейва от "зависшего" нарушения (например, фантомного Debt
-        ; от BreakDeal-милосердия в версиях до 0.6.6): то же, что ServitudeNetForgive,
-        ; но решением игрока, без события
-        pc_Owner ow = MPN_State.OwnerQ()
-        pc_DealsQuest d = MPN_State.Deals()
-        If ow
-            ow.Debt = 0
-        EndIf
-        If d
-            d.PunishPending = False
-        EndIf
-        Debug.Notification("[ServitudeNet] Pending offense cleared - the owner is free to take initiative again.")
-        ForcePageReset()
     EndIf
 EndEvent
 
@@ -178,12 +166,8 @@ Event OnOptionHighlight(Int a_option)
     If a_option == oidAIOn
         SetInfoText("In AI mode the mod's random rules, events and punishments are silent: the owner NPC decides everything through SkyrimNet. Vanilla settings are restored when off.")
     ElseIf a_option == oidReapply
-        SetInfoText("Zero the random chances again (use if you changed Petplay's MCM sliders while AI mode was on).")
-    ElseIf a_option == oidTestOffense
-        SetInfoText("Sends a test offense event so you can watch the owner react and choose an action.")
+        SetInfoText("Puts Mothra's Petplay's settings back so that they do not interfere with ServitudeNet (use if you changed them in Mothra's Petplay's MCM while AI mode is on).")
     ElseIf a_option == oidTestNudge
         SetInfoText("Arms an urge: the owner gets a 'decide something new with your pet' thought as soon as you close this menu (a thought cannot be spoken while a menu is open).")
-    ElseIf a_option == oidClearOffense
-        SetInfoText("Drops the offense waiting for the owner's decision and unblocks initiative urges - use when it was recorded by mistake (e.g. a rule cancel by an older version) or you simply want it gone.")
     EndIf
 EndEvent

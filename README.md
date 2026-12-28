@@ -54,7 +54,7 @@ In short: your chosen owner now decides what happens and when — not on random 
 - For now this is consensual petplay, as far as the roleplay goes.
 - **ServitudeNet takes over the settings of Mothra's Petplay.** While the AI owner is on, do not change anything in
   Mothra's Petplay's own MCM — the mod may then behave not as intended. If you did, or something looks off, press
-  **Re-apply AI mode** (MCM → ServitudeNet). The settings you are meant to touch are on the panel.
+  **Fix other MP settings** (the panel: Mothra's Petplay → Settings, at the bottom of the page; also in MCM → ServitudeNet). The settings you are meant to touch are on the panel.
 
 ## How it works
 
@@ -66,7 +66,7 @@ The lists in the owner's prompt are a sample. Usually more events are available 
 but most likely the owner will reach for exactly what is written.
 
 __The prompts__ (by the number their files start with): **345** and **350** — the owner's roleplay prompts (how the owner
-keeps the pet, and the live picture: bond, rules on the pet, a pending offense, the lists); **355** — the prompt for
+keeps the pet, and the live picture: bond, rules on the pet, the lists); **355** — the prompt for
 guards; **665** — the technical one (what the actions are for).
 
 Worth knowing: AI is often afraid to initiate anything. I tried to solve it with the owner nudge, but
@@ -82,8 +82,7 @@ understand that you should also try different models for the roleplay. I've test
 | __ServitudeNetScene__ | Starts a scene from the owner's scene list. It begins in the place and at the time its description names; until then the owner says where you two are going. One scene at a time |
 | __ServitudeNetErrand__ | Sends the pet on an errand. It runs its course without the owner, and the pet comes back to report. One errand at a time |
 | __ServitudeNetTrick__ | Has the pet do a trick right now |
-| __ServitudeNetPunishPet__ | Carries out a punishment: the bond drops by the amount the owner chooses, and optionally a share of the pet's gold is taken |
-| __ServitudeNetForgive__ | Clears a pending offense without punishment |
+| __ServitudeNetPunishPet__ | Carries out a punishment: the bond drops by the amount the owner chooses |
 | __ServitudeNetAdjustBond__ | A quiet small judgment: the bond shifts a little and the reason is remembered. At most once every few hours |
 
 Only the owner can use them, never in combat.
@@ -105,7 +104,7 @@ An event is anything the owner can do with the pet through the mod. I handpicked
 
 | Kind | What it is | Examples | Action |
 | --- | --- | --- | --- |
-| __Rule__ | A standing order for a stretch of time | *Gag*, *Naked in town* | ServitudeNetRule |
+| __Rule__ | A standing order for a stretch of time | *Gag*, *Naked* | ServitudeNetRule |
 | __Scene__ | An occasion that takes time: hours on display, a day in the city, a visit to the court | *Time in the Kennel*, *Meeting with the Jarl* | ServitudeNetScene |
 | __Errand__ | A small job the pet goes off to do alone and reports back from | *Delivery*, *Fetch*, *Breeding* | ServitudeNetErrand |
 | __Trick__ | A one-off act, over at once | *Solo show* | ServitudeNetTrick |
@@ -124,21 +123,19 @@ when it makes no sense where you are (an errand in the wild), while another scen
 during a cooldown, or when the limit of rules is reached. Most blocks lift by themselves; the card of the event says
 which kind you are looking at. The events for the owner lists are redrawn automatically (for example after the successful completion of the previous event or at the location change).
 
-__What the owner sees__ is a view on Core that shows the same lists the prompt gets, with the counts. You tune them
-with:
+The __View__ sub-tab of Core shows the same lists the prompt gets, with the counts. You tune them with:
 
 - __The owner sees at most__ — how many events go into the owner's lists in total.
 - __Show owner at least 1 event from each group if able__.
 - __Don't repeat past__ — how many recent events the lists avoid.
 - __Enabled__ and __Cooldown__ on the card of each event.
-- __Redraw the sample__ — to redraw the events for the owner's prompt.
+- __Redraw what the owner sees__ — to redraw the events for the owner's prompt.
 
 ### What the owner is told
 
 From the game:
 
-- __An offense.__ When the pet gets arrested, or breaks one of the few rules Mothra's Petplay still watches by itself, the
-  owner is told and decides: punish, forgive, or let it go. Until then the offense stays open.
+- __A failed task.__ A rule with a count or a deadline that the pet does not keep is closed at once; the owner is told and decides whether to punish.
 - __A rule is being broken.__ The first time it calls for a remark; if it goes on or happens again, for a reprimand and a
   punishment. The rule itself stays in force until it runs out.
 - __A rule has run out.__ The devices stay on until the owner frees the pet.
@@ -156,7 +153,7 @@ Some scenes of Mothra's Petplay may be incompatible with mods that change locati
 *A stop at an inn with company*, for example, will most likely fail in a non-vanilla tavern. This is accounted for.
 If a scene dies at start, it is switched off for that place for good. I would recommend turning the failed event off
 altogether (especially these two if you modified taverns). But there's a way to re-enable it if you really need it — open
-its card and press __Try again here__, or press __Re-enable all failed scenes__ on Core.
+its card and press __Try again here__, or press __Re-enable all failed scenes__ on the Blocks sub-tab of Core.
 The mod's own scene *A night on display* is meant as the replacement for these two.
 
 ### Own content
@@ -178,29 +175,50 @@ without it the scene is not offered.
 ## Settings
 
 The panel is where the settings live. It opens on __Pause/Break__ by default; change the key in MCM → ServitudeNet →
-__Events panel key__. The game is paused while the panel is open, and the lists catch up when you close it (plan to optimize it someday). Numbers are
-typed on the keyboard.
+__Events panel key__. The game is paused while the panel is open. Numbers are
+typed on the keyboard. The panel has three tabs: __Core__, __ServitudeNet Events__ and __Mothra's Petplay__.
 
 ### Core
+
+The tab has four sub-tabs: __Core__, __View__, __Blocks__ and __Devices__.
+
+__Core__
 
 |  |  |
 | --- | --- |
 | __Owner decided by AI__ | The main switch. Off — Mothra's Petplay works as without ServitudeNet, with its own settings back |
 | __Suspend the mod__ | On hold while on: nothing starts, the owner is told nothing. What already runs (a scene, an errand) plays out. Mothra's Petplay's laws are all allowed meanwhile and come back with the switch off. SkyrimNet's own switches for the actions are not touched |
 | __Bond__ | The owner's bond as Mothra's Petplay counts it, beside the owner's name |
-| __The owner sees at most__ | How many events go into the owner's lists in total (1–20) |
-| __Show owner at least 1 event from each group if able__ | One event of each group is guaranteed a place in the lists |
+| __Choose owner…__ / __Change owner…__ | Lists the people nearby who can be the owner, the nearest first; pick one |
+| __End servitude…__ | Ends the relationship with the current owner |
 | __Owner initiative: an urge every__ | How often the owner feels like doing something new with the pet, in game hours. 0 to disable |
 | __Active rules__ | The rules standing on the pet, with their status |
+
+__View__
+
+|  |  |
+| --- | --- |
+| __The owner sees at most__ | How many events go into the owner's lists in total (1–20) |
+| __Show owner at least 1 event from each group if able__ | One event of each group is guaranteed a place in the lists |
+| __Redraw what the owner sees__ | Draws the lists anew |
+
+__Blocks__
+
+|  |  |
+| --- | --- |
 | __Block all events in dungeons__ | Nothing begins between the owner and the pet in a dungeon |
 | __Town events need a town or a home__ | Town events are blocked when you are neither in a town nor in a home |
+| __Disable heavy bondage outside towns__ | Heavy bondage (an armbinder, a yoke, a straitjacket and the like) is not set outside a city, a town or a home |
 | __Don't repeat past__ | How many recent events the lists avoid. 0 to disable |
-| __Maximum rules__ | The mod's own limit of rules on the pet at once. 0 = no rules |
+| __Maximum rules__ | The mod's own limit of rules at once. 0 = no rules |
 | __Global cooldown__ | After any of the owner's events nothing new begins for this many game hours (a scene counts from its end). 0 to disable |
-| __What the owner sees__ | The same lists the prompt gets |
-| __Redraw the sample__ | Draws the lists anew |
 | __Re-enable all failed scenes__ | Switches on every scene that failed at start somewhere |
-| __Ask the mod again__ | Asks the mod for fresh data |
+
+__Devices__
+
+|  |  |
+| --- | --- |
+| __Collar__ | The collar the owner puts on you: one of the Devious Devices collars, or __No collar__. The sub-tab is there only while there is a collar to choose |
 
 ### Mothra's Petplay
 
@@ -208,18 +226,19 @@ typed on the keyboard.
   by colour. The card of an event has its description, where it starts, its status, __Enabled__, __Cooldown__ (days;
   0 to disable), __Try again here__ for a scene that failed in this place, and __Trigger now__ (debug: asks the owner
   to start this event here and now).
-- __Settings__ — the settings of Mothra's Petplay that shape how its events play out. They edit the same values as its
-  own MCM: Narration, Waiting, Time in the pillory, Reward after an event, Walkies, Registration, Laws.
+- __Settings__ — the category __ServitudeNet__ first (narration, the laws and registration switch, the switch of the court
+  visit), then the settings of Mothra's Petplay that shape how its events play out. Those edit the same values as its own
+  MCM: Waiting, Time in the pillory, Reward after an event, Walkies, Registration, Rules, Errands, Laws. Under all the
+  categories stands __Fix other MP settings__.
 
-### Own Events
+### ServitudeNet Events
 
 The core's own scene, __A night on display__, under Scenes.
 
 ### MCM
 
 One page, ServitudeNet → AI Owner: Owner decided by AI · SkyrimNet version · Mothra's Petplay installed · Bridge
-script · Re-apply AI mode · Simulate an offense (debug) · Nudge the owner now (debug) · Clear pending offense (debug) ·
-Events panel key.
+script · Fix other MP settings · Nudge the owner now (debug) · Events panel key.
 
 ## What is taken from Mothra's Petplay
 

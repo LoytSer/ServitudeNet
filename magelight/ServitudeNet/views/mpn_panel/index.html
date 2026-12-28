@@ -9,40 +9,87 @@
   window.mpnSeen(rec), window.mpnOnPet(rec), window.mpnRows(rec) and window.mpnEnd(count) - plain text, no JSON. The
   buttons answer through window.mpnCmd(json), which the script registered as a listener. The page holds no game logic:
   the mod sends every event with its state and colour class already decided, the page only draws and reports clicks.
-  The game is paused while the panel is up, and Papyrus crawls on a pause: the mod does not rebuild its lists from
-  inside the panel. The page shows what the player switched itself and says that the lists catch up after the panel
-  closes; the build number in the core record tells it when that happened.
+  The game is paused while the panel is up. On every change made here the lists are rebuilt at once and sent to the open panel (0.36.0):
+  the mod does it inside the command itself for everything clicked here (0.36.2 - its own timers do not run while the panel holds the
+  pause), and for a typed number the page asks for it itself, 2 seconds after the last digit (command "rebuild"). Until the rebuilt
+  lists arrive the page shows what the player switched itself and the note "Updating..."; the build number in the core record tells
+  it when they did.
   There is no waiting screen: the frame is drawn at once, the content appears when the mod's data arrives (about a
-  second after the opening; on every opening but the first the previous content is there meanwhile).
+  second after the opening; on every opening but the first the previous content is there meanwhile). If nothing comes
+  from the mod at all, the panel holds one button, "Ask the mod again" (0.36.1: it no longer lies on Core - the lists
+  rebuild in the open panel by themselves).
   Fonts are the ones Windows ships, so nothing is bundled.
   Ultralight paints no native sliders, checkboxes or selects: a switch is a button, a number is typed into a text
   field (the kind of field the Magelight host itself uses for the search box of its mod list). While a field has
   focus the host opens its own on-screen keyboard over the page; the field asks it for the pad of digits.
   A field that takes 0 says next to its unit what 0 stands for (0.23.3): "0 to disable" where 0 switches the
   thing off, "0 = no rules" where 0 is the number itself - the player is told before typing it.
-  Cooldowns (in game time) are set here: the global one on Core (hours), each event's own one on its card (days).
+  Cooldowns (in game time) are set here: the global one on the Blocks sub-tab of Core (hours), each event's own one on its card (days).
   The mod only records when a cooldown started, so the time left it sends is live and a changed setting applies at once.
   "Trigger now" on a card is a debug aid: the same as typing "<owner> decides to ..." into SkyrimNet's narration box
   by hand. The mod closes the panel and the owner hears it; whether the event starts is still the owner's call.
   The events of the mod are of four kinds, as the owner knows them: scenes, rules (a restriction for a stretch of
   time), errands and tricks (a one-off act, over at once); each event comes with its kind as a word. A tab is the source of its events (the Petplay plugin,
-  or the core's own events), inside a tab they stand by kind. The core's own "A night on display" is a scene: it
-  stands under "Scenes" on the Own Events tab. The visit to the Jarl's court is a scene of the Petplay plugin too
+  or the core's own events), inside a tab they stand by kind. The core's own "A time on display" (until 0.40.0 - "A night on display") is a scene: it
+  stands under "Scenes" on the ServitudeNet Events tab. The visit to the Jarl's court is a scene of the Petplay plugin too
   ("Meeting with the Jarl"): it stands under "Scenes" on that tab.
-  The limit of rules on the pet at once is the mod's own (set on Core). The rules standing on the pet are listed on
-  Core too ("Active rules"), each with the status as the mod words it; a rule that is on the pet says so on its tile
+  Names are drawn in one style since 0.40.1 (a capital first letter, the rest lower case, "Jarl" kept) - made here, not in
+  the mod: Papyrus keeps one spelling of a word per session, whichever the game met first, so the panel got "Anal Plug",
+  "hood" and "StraitJacket" from one consistently written table. The records and the commands keep the mod's spelling.
+  The tabs (0.38.0) stand in this order: Core, ServitudeNet Events, then a tab per plugin. The tab of a plugin that is
+  not installed is grey and stands last - it still opens, to say what is missing. Core has sub-tabs of its own: Core
+  (the owner, the suspend switch, the owner's initiative, his pause before a punishment and "Active rules"; until 0.39.2 a
+  switch "Owner decided by AI" stood here too - it left the page by the user's word of 2026-12-24, the MCM is the switch
+  of the AI mode now, and the mode off is a line on the Core sub-tab), View (the two settings
+  that shape the lists, the button "Redraw what the owner sees" over them, then the lists the prompt gets; until 0.38.0 a
+  screen of its own behind a button), Blocks (the block switches, the repeat window, the limit of rules, the limit of
+  device rules (0.41.0) and the global cooldown, and under them "Re-enable all failed scenes"), Content (0.41.0: the
+  switches of content - creature, adultery; both off until the player allows, and an event with such a tag is then
+  grey on its tile with the switch named in its status) and Devices (the collar; only while there is a choice).
+  The limit of rules at once is the mod's own (set on the Blocks sub-tab of Core). The rules standing on the pet are listed on
+  the Core sub-tab too ("Active rules"), each with the status as the mod words it; a rule that is on the pet says so on its tile
   and its card instead of a reason for being blocked.
   The owner's bond (0.23.4) stands beside the owner's name on Core: the whole number the owner is told in the
-  prompt, and nothing when there is no owner.
+  prompt, and nothing when there is no owner. Since 0.33.0 it is the mod's own number (0..100), not Mothra's
+  Petplay's.
   The Petplay tab has two sub-tabs of its own, across the top as in a browser (0.22.0): Events - the plugin's events as
-  tiles - and Settings: the plugin's settings that shape how its events play out, in categories that fold up under a
-  header with an arrow (folded until opened), and first of all the mod's own narration switch. A setting edits the very
+  tiles - and Settings: the settings in categories that fold up under a header with an arrow (folded until opened). The
+  first category is the mod's own, "ServitudeNet" (0.38.0): the narration switch (in AI mode the plugin's boxes stay
+  silent and their text reaches the owner instead); "Laws and registration mechanic" (0.32.0: off - the visit to the court
+  is blocked, every law is allowed, the owner and the guards are told nothing of laws; its hint stands inside the cell of
+  the switch); the switch of the court visit (0.38.0: on - while the hold's court has business, the visit to the Jarl always
+  stands in the owner's lists; off - it is drawn like any other scene; drawn only while the laws are on). Under all the
+  categories, at the very bottom of the page, stands the button "Fix other MP settings" (the plugin's weights, chances
+  and talks are put back, as on every load with AI mode on - for a player who changed them in the plugin's own MCM; it
+  needs AI mode on; its hint stands in the same cell). Under the first category come the plugin's settings that shape how its
+  events play out. A setting edits the very
   value the plugin's own MCM edits: the page sends the setting's id and the value, the plugin answers with the rows that
   changed (a minimum can pull a maximum along). The page does not know what a setting is: it draws the rows as they come;
   a row can also be a sub-heading, the plugin's own header for a group of settings.
   "Suspend the mod" on Core (0.23.0) puts the whole mod on hold while the switch is on: nothing starts and the owner is
-  told nothing (the events tabs and "What the owner sees" say so, and a card has no "Trigger now"); the plugin's laws are
+  told nothing (the events tabs and the View sub-tab of Core say so, and a card has no "Trigger now"); the plugin's laws are
   all allowed meanwhile and it does not send its Laws settings - they come back with the switch off.
+  The owner (0.25.0) is picked on Core - "Choose owner…" / "Change owner…" - from the NPCs standing near when the panel
+  was opened (the mod lists who is eligible with the distance, the page puts the nearest first). The choice asks for a
+  yes in place; the mod closes the panel and makes the change while the game runs: Mothra's Petplay ends its rules with
+  the former owner and puts the collar on for the new one, as after its own dialogue. In AI mode the owner is then
+  told about it in their own words - the new one about the start, the former one about the end (0.30.0).
+  The end (0.29.0) is "End servitude…" beside "Change owner…", only while there is an owner: it asks in place, the
+  yes goes out as "end", the mod closes the panel and ends the relationship while the game runs - in AI mode the
+  owner is then told it was a pause (0.30.0), with AI mode off nobody is told.
+  The collar (0.26.0) is chosen on the Devices sub-tab of Core (0.38.0; until then in a category of the Core page that folded up):
+  one of a few Devious Devices collars or "No collar". The names come with the data (record mpnCollar), the
+  standing one is the 19th field of the core record; a choice goes out as "set" with the key MPN_Collar, the mod
+  puts the collar on when the panel closes. The page shows the choice made here until the data says otherwise.
+  Since 0.30.0 "No collar" stands last and the mod's default is the first collar; the buttons keep their numbers.
+  Rules of the core itself (0.34.0) stand under "Rules" on the ServitudeNet Events tab, beside the scenes; the first is Gag. On
+  the card of such a rule stands "Lasts" - how many game hours it stays on the pet (typed, 1..48). It is the 13th field
+  of the event record, empty for everything else; a typed number goes out as "hours" with the kind and the name.
+  Tags (0.41.0): an event may carry tags - Device, Heavy, Adultery, Creature, Long - and they stand on its card, under
+  the description ("Tags" / "Device, Heavy"); never on the tile, and an event without tags shows the row with "None". They are
+  the 14th field of the event record, as the source wrote them ("device,heavy"); the core's own mark "town" is not
+  drawn - "Conditions" says the place. The words are drawn in the style of the names. The core reads two of them
+  itself: Device for the limit of device rules and Creature / Adultery for the switches of the Content sub-tab.
 -->
 <style>
   :root {
@@ -91,8 +138,10 @@
   .tools { display: flex; gap: 8px; }
 
   .body { flex: 1 1 auto; display: flex; min-height: 0; }
+  /* The column of the tabs is as wide as the longest name in its bold (lit) weight at every font size, so a name never
+     wraps in one state and not in the other - the column would jump when that tab is chosen (0.38.0). */
   .tabs {
-    flex: 0 0 19%; display: flex; flex-direction: column; gap: 8px;
+    flex: 0 0 11.6em; max-width: 32%; display: flex; flex-direction: column; gap: 8px;
     padding: 14px 10px; border-right: 1px solid var(--line); background: var(--bg2);
   }
   .main { flex: 1 1 auto; overflow-y: auto; padding: 16px 20px 24px; }
@@ -108,10 +157,16 @@
   button.on, button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   button.on:hover, button.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--on-accent); }
   button.tool { background: transparent; }
-  button.tab { text-align: left; height: 2.7em; padding: 0 14px; background: transparent; border: 1px solid transparent; font-size: 1em; }
+  /* A tab's name may be longer than the column (0.38.0): it wraps, the button grows; min-height keeps one-lined tabs as tall as before. */
+  button.tab {
+    text-align: left; height: auto; min-height: 2.7em; padding: 0.3em 14px; line-height: 1.3;
+    background: transparent; border: 1px solid transparent; font-size: 1em; white-space: normal;
+  }
   button.tab:hover { border-color: var(--edge); }
   /* The standing tab is lit like a switch that is on (button.tab comes after button.on and would undo its fill). */
   button.tab.on { background: var(--accent); border-color: var(--accent); }
+  /* The tab of a plugin that is not installed (0.38.0): grey, and it stands last. It still opens - to say what is missing. */
+  button.tab.absent, button.tab.absent:hover { color: var(--ink-faint); border-color: transparent; }
   button.back { margin-bottom: 12px; }
   /* Sub-tabs inside a plugin's tab (Events / Settings), across the top as in a browser: the standing one underlined.
      Their own class for "standing": the lit fill of button.on is for switches, not for tabs. */
@@ -137,6 +192,11 @@
   button.cat.open .caret {
     border: none; border-left: 0.3em solid transparent; border-right: 0.3em solid transparent;
     border-top: 0.38em solid var(--accent);
+  }
+  /* A candidate on the Owner screen (0.25.0): a full-width button, one name each. */
+  button.pick {
+    display: block; width: 100%; text-align: left; height: 2.7em;
+    margin: 0 0 8px; padding: 0 12px; background: var(--bg2);
   }
   /* A choice of several named values: a button for each, the standing one lit. */
   .opts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
@@ -178,6 +238,9 @@
     border: 1px solid var(--line); border-radius: 3px;
   }
   .row .lab { font-size: 0.95em; padding-right: 12px; }
+  /* A hint inside the cell of its setting (0.38.0, the user's word): under the label, smaller and fainter - it belongs to
+     the row, not to the space between the rows. */
+  .row .hint { display: block; margin-top: 3px; font-size: 0.84em; line-height: 1.4; color: var(--ink-faint); }
   /* A number typed on the keyboard: a plain text field styled here (the recipe of the host's search field), with the
      unit standing to its right as a reminder. The script keeps digits only. */
   .numwrap { display: flex; align-items: center; }
@@ -248,10 +311,10 @@
     </div>
   </div>
   <div class="body">
-    <div class="tabs">
+    <div class="tabs" id="tabs">
       <button type="button" class="tab on" id="tab-core" role="tab">Core</button>
+      <button type="button" class="tab" id="tab-own" role="tab">ServitudeNet Events</button>
       <button type="button" class="tab" id="tab-mp" role="tab">Mothra's Petplay</button>
-      <button type="button" class="tab" id="tab-own" role="tab">Own Events</button>
     </div>
     <div class="main" id="main"></div>
   </div>
@@ -279,44 +342,135 @@
   function send(o) {
     if (typeof window.mpnCmd === 'function') { window.mpnCmd(JSON.stringify(o)); }
   }
-  // "Ask the mod again": the mod answers with the same data it sends on every opening (command "refresh").
-  function askButton() {
-    return button('', 'Ask the mod again', function () { send({ cmd: 'refresh' }); });
+  // 0.36.2: ask the mod for the rebuilt lists. Everything that is clicked here is rebuilt by the mod inside the command
+  // itself; a typed number arrives digit by digit, and the mod cannot know when the player is done - so the page asks, 2 seconds
+  // after the last digit (each new digit starts the wait anew). The mod's own timers do not run while the panel holds the pause,
+  // which is why the page keeps this one.
+  var askTimer = null;
+  function askLists(afterTyping) {
+    if (askTimer !== null) { clearTimeout(askTimer); askTimer = null; }
+    if (!afterTyping || typeof setTimeout !== 'function' || typeof clearTimeout !== 'function') {
+      send({ cmd: 'rebuild' });
+      return;
+    }
+    askTimer = setTimeout(function () { askTimer = null; send({ cmd: 'rebuild' }); }, 2000);
   }
+  // "Ask the mod again" (0.36.1: only in an empty panel - nothing came from the mod): the mod answers with the same data
+  // it sends on every opening (command "refresh"). Until 0.36.0 it lay on Core too; the lists now rebuild in the open
+  // panel by themselves, so there is nothing to ask for there.
   function askRow() {
     var r = el('div', 'btnrow');
-    r.appendChild(askButton());
+    r.appendChild(button('', 'Ask the mod again', function () { send({ cmd: 'refresh' }); }));
     return r;
   }
   function cap(s) {
     s = String(s || '');
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
   }
+  // 0.40.1 (the user's word of 2026-12-25): ONE style for the names of events - a capital first letter, the rest
+  // lower case; "Jarl" keeps its capital (a title standing in for a name, as the game and the user's own hint text
+  // write it). The style is made HERE, for the eye only: Papyrus keeps one spelling of a word per session, whichever
+  // the game met first - our script's "Anal plug" arrived as "Anal Plug" (Devious Devices' item), "Hood" as "hood",
+  // "Straitjacket" as "StraitJacket" (Mothra's Petplay's own), "Sex" as "sex". The records keep the names as they
+  // came: every id and every command (the switch, the cooldown, the hours, "Trigger now") goes back with the mod's
+  // own spelling. Only NAMES are restyled, never a hint: a rule may be called Naked, Sex or Gag, and those are
+  // ordinary words inside a sentence.
+  var KEEP = ['Jarl'];
+  function pretty(name) {
+    var s = text(name);
+    if (!s) { return s; }
+    var out = s.replace(/[A-Za-z]+/g, function (w) {
+      var l = w.toLowerCase();
+      for (var i = 0; i < KEEP.length; i++) { if (l === KEEP[i].toLowerCase()) { return KEEP[i]; } }
+      return l;
+    });
+    return out.charAt(0).toUpperCase() + out.slice(1);
+  }
+  // 0.41.0: the tags of an event as its record carries them ("device,heavy" - the words as the source wrote them, maybe in
+  // another case), drawn in the style of the names. The core's own marks are no tags for the player and are left out:
+  // "town" is said by "Conditions", "instant" by nothing a player needs to read.
+  var QUIET_TAGS = ['town', 'instant'];
+  function tagList(raw) {
+    var out = [], parts = low(raw).split(',');
+    for (var i = 0; i < parts.length; i++) {
+      var t = parts[i], quiet = false;
+      for (var q = 0; q < QUIET_TAGS.length; q++) { if (QUIET_TAGS[q] === t) { quiet = true; } }
+      if (t && !quiet) { out.push(pretty(t)); }
+    }
+    return out;
+  }
+  function known(name) {
+    var l = events(), n = text(name).toLowerCase();
+    for (var i = 0; i < l.length; i++) { if (text(l[i].n).toLowerCase() === n) { return true; } }
+    return false;
+  }
+  // A line of the View lists, "Name - hint", or a bare name: the name is restyled, the hint is not.
+  function prettyLead(line) {
+    var s = text(line);
+    var l = events(), hit = '';
+    for (var i = 0; i < l.length; i++) {
+      var n = text(l[i].n);
+      if (n.length > hit.length && s.length >= n.length && s.slice(0, n.length).toLowerCase() === n.toLowerCase()) { hit = n; }
+    }
+    var rest = hit ? s.slice(hit.length) : ' -';
+    if (rest !== '' && rest.slice(0, 3) !== ' - ') { return s; }
+    return pretty(hit) + rest;
+  }
+  // A sentence of the mod with names in single quotes ("the 'X' rule", "The 'X' scene ...") or "a X errand": only
+  // what is a name is restyled.
+  function prettyQuoted(sentence) {
+    var s = text(sentence);
+    s = s.replace(/'([^']+)'/g, function (m, inner) { return known(inner) ? "'" + pretty(inner) + "'" : m; });
+    return s.replace(/\ba ([A-Za-z][^()]*?) errand\b/g, function (m, inner) {
+      return known(inner) ? 'a ' + pretty(inner) + ' errand' : m;
+    });
+  }
   function text(v) { return String(v === undefined || v === null ? '' : v); }
 
   // State the mod sent; where we are in the panel.
   var S = null;
-  var tab = 'core';        // core | mp | own
-  var screen = 'tab';      // tab | seen | card
+  var tab = 'core';        // core | own | mp
+  var screen = 'tab';      // tab | card | owner (0.25.0; until 0.38.0 also "seen" - the owner's lists, now the View sub-tab of Core)
   var cardId = '';         // "kind|name" while screen === 'card'
   var lastKey = '';
-  // What the player switched in this opening, by "kind|name": { off: 0|1, cd: days }. The mod rebuilds its lists after
-  // the panel closes, so these stand in until data from a newer build (gen) arrives.
+  // What the player switched in this opening, by "kind|name": { off: 0|1, cd: days, h: hours (0.34.0, a rule of the core itself) }. The mod rebuilds its
+  // lists at once and sends them to the open panel (0.36.0), so these stand in only until data from a newer build (gen) arrives.
   var local = {};
-  var stale = false;       // something was changed from the panel: the lists catch up after it closes
+  var stale = false;       // something was changed from the panel: the note "Updating..." stands until the rebuilt lists arrive
   var lastGen = null;
   var sub = 'events';      // inside the Petplay tab: events | settings (0.22.0); the page lives on, so it is kept
+  var csub = 'core';       // inside the Core tab (0.38.0): core | view | blocks | content (0.41.0) | devices; kept, as "sub" is
   var openCats = {};       // the categories of Settings the player opened: { title: true } - folded until then
+  var ownerPick = -1;      // the Owner screen (0.25.0): the candidate's number in the mod's list; -1 = the list is shown
+  var ownerSent = false;   // the choice went to the mod: the mod closes the panel, a second click must not send again
+  var ownerEnd = false;    // the Owner screen (0.29.0): "End servitude…" - its question stands in place of the list
 
   // Colour classes as the mod sends them (MPN_Blocks.UiClass): g in the owner's lists, y available but not
   // drawn, r blocked until it clears by itself, x off or failed.
   var ORDER = { g: 0, y: 1, r: 2, x: 3 };
   // Groups inside a tab, by kind; a tab is the source of its events (the core's own tab is "own" in the page, "core" in the records).
-  var GROUPS = { mp: [['rule', 'Rules'], ['scene', 'Scenes'], ['errand', 'Errands'], ['trick', 'Tricks']], own: [['scene', 'Scenes']] };
+  // 0.34.0: the core's own rules stand on its tab too.
+  var GROUPS = { mp: [['rule', 'Rules'], ['scene', 'Scenes'], ['errand', 'Errands'], ['trick', 'Tricks']], own: [['rule', 'Rules'], ['scene', 'Scenes']] };
   function tabOf(e) { return low(e.src) === 'core' ? 'own' : 'mp'; }
+  // The tabs (0.38.0): the core, the core's own events, then a tab per plugin. A plugin's tab stands LAST and grey while
+  // the plugin is not installed - it still opens, to say what is missing. "ready" asks the core record whether the plugin
+  // works in this session (the plugin's own field of the record).
+  var TABS = [{ id: 'core' }, { id: 'own' }, { id: 'mp', ready: function (c) { return !!c.petplay; } }];
+  // A row of sub-tabs across the top, as in a browser: the standing one underlined. current - the one standing now;
+  // choose - what a click on another one does.
+  function subTabs(m, items, current, choose) {
+    var bar = el('div', 'subtabs');
+    items.forEach(function (s) {
+      bar.appendChild(button('subtab' + (current === s[0] ? ' sel' : ''), s[1], function () {
+        if (current !== s[0]) { choose(s[0]); }
+      }));
+    });
+    m.appendChild(bar);
+  }
 
   // Papyrus keeps strings without regard to case (the first spelling the game met wins), JS compares strictly:
-  // every service field (kind, state, code, colour class) is lower-cased as it arrives. Never the names.
+  // every service field (kind, state, code, colour class) is lower-cased as it arrives. Never the names - they are
+  // the ids and go back with the mod's commands (0.40.1: restyled for the eye only, see pretty()).
   function low(v) { return String(v === undefined || v === null ? '' : v).toLowerCase(); }
   function events() { return (S && S.events) || []; }
   function find(id) {
@@ -332,17 +486,18 @@
     Object.keys(change).forEach(function (k) { o[k] = change[k]; });
     local[id] = o;
   }
-  // An event as the player should see it now: the mod's record, or the player's own switch until the lists catch up.
+  // An event as the player should see it now: the mod's record, or the player's own switch until the rebuilt lists arrive.
   function shown(e) {
     var o = local[e.k + '|' + e.n];
     if (!o) { return e; }
     var cd = o.cd === undefined ? e.cd : o.cd;
+    var h = o.h === undefined ? e.h : o.h;     // 0.34.0: "Lasts" of a rule of the core itself, in game hours
     if (o.off === undefined) {
-      // Only the cooldown was touched: whether the event is blocked still waits for the mod.
-      return { k: e.k, n: e.n, s: e.s, c: e.c, cl: e.cl, off: e.off, d: e.d, w: e.w, t: e.t, r: e.r, cd: cd, src: e.src };
+      // Only the cooldown (or the hours) was touched: whether the event is blocked still waits for the mod.
+      return { k: e.k, n: e.n, s: e.s, c: e.c, cl: e.cl, off: e.off, d: e.d, w: e.w, t: e.t, r: e.r, cd: cd, src: e.src, h: h, tg: e.tg };
     }
     return { k: e.k, n: e.n, s: 'pending', c: o.off ? 'off' : '', cl: o.off ? 'x' : 'y', off: o.off, d: e.d, w: e.w, t: '', cd: cd,
-      r: o.off ? 'Switched off by you' : 'Refreshes when you close the panel', src: e.src };
+      r: o.off ? 'Switched off by you' : 'Refreshes when you close the panel', src: e.src, h: h, tg: e.tg };
   }
   function statusLine(ev) {
     if (ev.s === 'scope') { return "In the owner's lists"; }
@@ -363,6 +518,11 @@
     r.appendChild(button(on ? 'on' : '', on ? 'On' : 'Off', function () { onToggle(!on); }));
     return r;
   }
+  // A hint inside the cell of its row, under the label (0.38.0).
+  function hintIn(row, hint) {
+    row.children[0].appendChild(el('span', 'hint', hint));
+    return row;
+  }
   // A number typed on the keyboard. The field holds a whole number: digits only, kept inside lo..hi; emptied by the
   // player it means lo. A click (or the focus alone, as from Tab) empties the field and keeps the old value as its
   // placeholder, so typing replaces the number; a field left empty shows the number that stands. Every key reaches
@@ -373,7 +533,8 @@
   // tell the mod; zero - what 0 stands for in this field, drawn to the right of its unit ("0 to disable",
   // "0 = no rules") and only for a field that takes 0 (0.23.3): a 0 can switch a thing off or be the number
   // itself, and the player is told before typing it. Both "input" and "keyup" report a key: one of them is
-  // enough, a repeat is not sent twice.
+  // enough, a repeat is not sent twice. quiet (0.39.2) - the field does not shape the lists: the page asks for no rebuilt
+  // lists after a digit (every other field asks, 2 s after the last digit).
   var typing = null;        // the number field the player is in: { el, shut }
   function shutField(f) {
     if (!typing || typing.el !== f) { return; }
@@ -389,7 +550,7 @@
     }
     return null;
   }
-  function numberRow(id, label, unit, getValue, lo, hi, onType, onSend, zero) {
+  function numberRow(id, label, unit, getValue, lo, hi, onType, onSend, zero, quiet) {
     var r = el('div', 'row');
     r.appendChild(el('span', 'lab', label));
     var w = el('div', 'numwrap');
@@ -419,6 +580,7 @@
       lastSent = n;
       onType(n);
       onSend(n);
+      if (!quiet) { askLists(true); }      // 0.36.2: the rebuilt lists - 2 seconds after the last digit
     }
     function enter() {
       if (text(f.value) !== '') { f.placeholder = f.value; }
@@ -448,30 +610,45 @@
     return r;
   }
 
-  // Core: the general state and the settings that shape every event. No per-event information here.
+  // Core (0.38.0): sub-tabs across the top, as on the Petplay tab - Core (the owner and the general switches), View (the
+  // lists the prompt gets), Blocks (what keeps events from starting, with the cooldowns), Content (0.41.0: the switches of
+  // content) and Devices (the collar; the sub-tab is drawn only while there is a choice). Until 0.38.0 all of it stood on one
+  // page, and the lists were a screen of their own behind a button.
   function renderCore(m) {
     var c = S.core;
-    m.appendChild(el('h2', '', 'Core'));
-    var info = el('div', 'info');
-    info.appendChild(kv('Owner', c.owner));
-    // 0.23.4: the owner's bond - the number the owner is told; there is no bond to show without an owner.
-    if (c.bond) { info.appendChild(kv('Bond', c.bond)); }
-    info.appendChild(kv('Here', c.loc));
-    info.appendChild(kv("Mothra's Petplay", c.petplay ? 'installed' : 'not installed'));
-    m.appendChild(info);
+    var collarNames = S.collarNames || [];
+    var items = [['core', 'Core'], ['view', 'View'], ['blocks', 'Blocks'], ['content', 'Content']];
+    if (collarNames.length > 1) { items.push(['devices', 'Devices']); }
+    if (csub === 'devices' && collarNames.length <= 1) { csub = 'core'; }
+    subTabs(m, items, csub, function (s) { csub = s; render(); });
+    // Changed from the panel: the mod rebuilds its lists right away and sends them to this open panel; until they arrive
+    // the note stands under the sub-tabs (on Devices nothing changes the lists - no note there).
+    if (stale && c.ai && csub !== 'devices') { m.appendChild(el('p', 'note stale', 'Updating...')); }
+    if (csub === 'view') { renderView(m); }
+    else if (csub === 'blocks') { renderBlocks(m); }
+    else if (csub === 'content') { renderContent(m); }
+    else if (csub === 'devices') {
+      // The devices the mod handles itself (0.26.0): which collar goes on when the relationship starts - "No collar" or
+      // one of the Devious Devices collars the mod offers. Fewer than two choices (no Devious Devices, or a record of an
+      // older build): nothing to pick, and no Devices sub-tab. 0.28.1: Core says nothing about Mothra's Petplay. 0.30.0:
+      // the collars stand first and "No collar" last; the buttons keep the numbers of their choices (0 = "No collar").
+      m.appendChild(choiceRow('Collar', collarNames, c.collar, function (i) {
+        c.collar = i; render(); send({ cmd: 'set', key: 'MPN_Collar', value: i });
+      }, collarDrawn(collarNames)));
+    } else { renderCoreMain(m); }
+  }
+  // The collar choices in the order they are drawn (0.30.0): the collars first and "No collar" last.
+  function collarDrawn(names) {
+    var order = names.map(function (o, i) { return i; });
+    order.push(order.shift());
+    return order;
+  }
 
-    m.appendChild(el('h3', '', 'The owner'));
-    m.appendChild(toggleRow('Owner decided by AI', !!c.ai, function (on) {
-      c.ai = on ? 1 : 0; stale = on; render(); send({ cmd: 'ai', on: on });
-    }));
-    // 0.23.0: the mod on hold while the switch is on - nothing starts, the owner is told nothing. The mod's lists
-    // catch up with it as with any other change made here.
-    if (c.ai) {
-      m.appendChild(toggleRow('Suspend the mod', !!c.suspend, function (on) {
-        c.suspend = on ? 1 : 0; stale = true; render(); send({ cmd: 'suspend', on: on });
-      }));
-      if (c.suspend) { m.appendChild(el('p', 'note faint', 'Nothing starts, the owner is told nothing.')); }
-    }
+  // The View sub-tab (0.38.0; until then a screen of its own behind the button "What the owner sees"): the two settings
+  // that shape the lists, the button that draws them anew (0.38.0, the user's word: over the lists, not under them),
+  // then the lists as the prompt gets them.
+  function renderView(m) {
+    var c = S.core;
     m.appendChild(numberRow('num-offer', 'The owner sees at most', 'at a time', function () { return c.offer; }, 1, 20,
       function (v) { c.offer = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_OfferCount', value: v }); }));
     // 0.20.2: each group (rules, scenes, errands, tricks) that has an unblocked event gives the owner one of them in the sample.
@@ -479,9 +656,72 @@
     m.appendChild(toggleRow('Show owner at least 1 event from each group if able', !!c.onePerGroup, function (on) {
       c.onePerGroup = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_OnePerGroup', value: on ? 1 : 0 });
     }));
+    if (!c.ai) {
+      m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
+      return;
+    }
+    var br = el('div', 'btnrow');
+    br.appendChild(button('', 'Redraw what the owner sees', function () { stale = true; render(); send({ cmd: 'redraw' }); }));
+    m.appendChild(br);
+    // 0.23.0: on hold - the lists below are the last ones the mod built; the owner is not sent them now.
+    if (c.suspend) { m.appendChild(el('p', 'note', 'The mod is suspended.')); }
+    var v = S.seen || {};
+    listSection(m, 'Rules shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
+    listSection(m, 'Scenes shown to the owner', v.evShown, v.evTotal, v.events, '');
+    listSection(m, 'Errands shown to the owner', v.errShown, v.errTotal, v.errands, '');
+    listSection(m, 'Tricks shown to the owner', v.trickShown, v.trickTotal, v.tricks, '');
+    m.appendChild(el('h3', '', 'The rest of the owner\'s picture'));
+    m.appendChild(kv('Rules on the pet', v.onPet ? text(v.onPet).split('; ').map(prettyLead).join('; ') : 'none'));
+    if (v.errand) { m.appendChild(kv('Your pet is on the errand', v.errand)); }
+    m.appendChild(kv('Lately with your pet', v.lately ? prettyQuoted(v.lately) : 'nothing'));
+  }
+
+  // The Core sub-tab: the general state and the switches of the owner. No per-event information here.
+  function renderCoreMain(m) {
+    var c = S.core;
+    var info = el('div', 'info');
+    info.appendChild(kv('Owner', c.owner));
+    // 0.23.4: the owner's bond - the number the owner is told; there is no bond to show without an owner.
+    if (c.bond) { info.appendChild(kv('Bond', c.bond)); }
+    info.appendChild(kv('Here', c.loc));
+    m.appendChild(info);
+
+    m.appendChild(el('h3', '', 'The owner'));
+    // 0.39.2 (the user's word of 2026-12-24): the switch "Owner decided by AI" left this page - it mattered only with the
+    // plugin installed and began as the button "our mod works"; "Suspend the mod" holds the mod now. The AI mode is switched
+    // in the MCM; off (the MCM, or a save that comes from the old switch), it is a state named here as on View and Blocks.
+    // The mod still answers the command "ai" - nothing on the page sends it.
+    // 0.23.0: the mod on hold while the switch is on - nothing starts, the owner is told nothing. The mod rebuilds its
+    // lists for it as for any other change made here.
+    if (c.ai) {
+      m.appendChild(toggleRow('Suspend the mod', !!c.suspend, function (on) {
+        c.suspend = on ? 1 : 0; stale = true; render(); send({ cmd: 'suspend', on: on });
+      }));
+      if (c.suspend) { m.appendChild(el('p', 'note faint', 'Nothing starts, the owner is told nothing.')); }
+    } else {
+      m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
+    }
+    // 0.25.0: who the owner is - picked on the Owner screen from the NPCs standing near.
+    var ob = el('div', 'btnrow');
+    ob.appendChild(button('', c.hasOwner ? 'Change owner…' : 'Choose owner…', function () {
+      ownerPick = -1; ownerEnd = false; screen = 'owner'; render();
+    }));
+    // 0.29.0: end the relationship from here - asks in place; the mod ends it once the panel is closed.
+    if (c.hasOwner) {
+      ob.appendChild(button('', 'End servitude…', function () {
+        ownerPick = -1; ownerEnd = true; screen = 'owner'; render();
+      }));
+    }
+    m.appendChild(ob);
     // How often the owner gets an urge to decide something new on his own while nothing else is going on. 0 = he only ever reacts.
     m.appendChild(numberRow('num-initiative', 'Owner initiative: an urge every', 'hours', function () { return c.initiative; }, 0, 24,
       function (v) { c.initiative = v; }, function (v) { send({ cmd: 'set', key: 'MPN_Initiative', value: v }); }, '0 to disable'));
+    // 0.39.2: how long the owner waits between his first remark about a broken rule and his call to punish - real minutes,
+    // 1..5, 3 unless the player chose. The label and the hint are the user's texts (2026-12-24). The field does not shape the
+    // lists, so the page asks for none after a digit.
+    m.appendChild(hintIn(numberRow('num-violrepeat', 'Owner punishes the broken rule after', 'minutes', function () { return c.violRepeat; }, 1, 5,
+      function (v) { c.violRepeat = v; }, function (v) { send({ cmd: 'set', key: 'MPN_ViolRepeat', value: v }); }, '', true),
+      'How much time passes between first verbal remark and actual punishment if a rule is being broken.'));
 
     // The rules on the pet right now, each with the status as the mod words it. Shown while the owner is decided by
     // AI: only then does the mod keep this list current.
@@ -493,39 +733,62 @@
       } else {
         for (var i = 0; i < on.length; i++) {
           var p = el('p', 'onpet');
-          p.appendChild(el('span', 'on-n', text(on[i].n)));
+          p.appendChild(el('span', 'on-n', pretty(on[i].n)));
           p.appendChild(el('span', 'on-s', text(on[i].s)));
           m.appendChild(p);
         }
       }
     }
 
-    m.appendChild(el('h3', '', 'Blocks'));
+  }
+
+  // The Blocks sub-tab (0.38.0; until then the part "Blocks" of the Core page): what keeps an event from starting, the
+  // repeat window, the limit of rules and the global cooldown; under everything the way back for scenes that failed somewhere.
+  function renderBlocks(m) {
+    var c = S.core;
     m.appendChild(toggleRow('Block all events in dungeons', !!c.ruleDungeon, function (on) {
       c.ruleDungeon = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Rule|dungeon', value: on ? 1 : 0 });
     }));
     m.appendChild(toggleRow('Town events need a town or a home', !!c.ruleSense, function (on) {
       c.ruleSense = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Rule|sense', value: on ? 1 : 0 });
     }));
+    // 0.34.2: the heavy rules of the core (armbinder, elbowbinder, yoke, pet suit, straitjacket) start only in a city, a town
+    // or a home while the switch is on; off - anywhere. On by default.
+    m.appendChild(toggleRow('Disable heavy bondage outside towns', !!c.ruleHeavy, function (on) {
+      c.ruleHeavy = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Rule|heavy', value: on ? 1 : 0 });
+    }));
     // An event the owner made lately is blocked until newer orders push it out of the window (0.20.3: here, in Blocks).
     m.appendChild(numberRow('num-norepeat', "Don't repeat past", 'events', function () { return c.norepeat; }, 0, 10,
       function (v) { c.norepeat = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_NoRepeat', value: v }); }, '0 to disable'));
-    // How many rules may stand on the pet at once - the mod's own limit (0.19.0), it counts the rules of every source.
-    m.appendChild(numberRow('num-maxrules', 'Maximum rules', 'on the pet at once', function () { return c.maxRules; }, 0, 10,
+    // How many rules may stand at once - the mod's own limit (0.19.0), it counts the rules of every source.
+    m.appendChild(numberRow('num-maxrules', 'Maximum rules', 'at once', function () { return c.maxRules; }, 0, 10,
       function (v) { c.maxRules = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_MaxRules', value: v }); }, '0 = no rules'));
+    // 0.41.0: of those rules, at most this many may carry the tag Device; the rest of the rules stay free. 10 until the player
+    // lowers it - nothing changes for a player who never touches the field. The mod decides; the page sends the number.
+    m.appendChild(numberRow('num-maxdevrules', 'Maximum device rules', 'at once', function () { return c.maxDeviceRules; }, 0, 10,
+      function (v) { c.maxDeviceRules = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_MaxDeviceRules', value: v }); }, '0 = no device rules'));
     // After any of the owner's events nothing new can begin for this many game hours. Scenes count from their end.
     m.appendChild(numberRow('num-cdglobal', 'Global cooldown', 'hours', function () { return c.cdGlobal; }, 0, 100,
       function (v) { c.cdGlobal = v; stale = true; }, function (v) { send({ cmd: 'set', key: 'MPN_CDGlobal', value: v }); }, '0 to disable'));
-
-    m.appendChild(el('h3', '', 'View'));
     var br = el('div', 'btnrow');
-    br.appendChild(button('', 'What the owner sees', function () { screen = 'seen'; render(); }));
-    br.appendChild(button('', 'Redraw the sample', function () { stale = true; render(); send({ cmd: 'redraw' }); }));
     var re = button('', 'Re-enable all failed scenes', function () { stale = true; render(); send({ cmd: 'reenableAll' }); });
     re.disabled = !c.failed;
     br.appendChild(re);
-    br.appendChild(askButton());
     m.appendChild(br);
+  }
+
+  // The Content sub-tab (0.41.0): what content the player allows, by the tag of an event. Both are off until the player
+  // allows them (the user's word), and an event with such a tag is then blocked by the core for every source - grey like
+  // "switched off by you", with the switch named in its status. The labels are the user's texts. The mod stores 1 = allowed
+  // and rebuilds its lists with the change; the event itself stays enabled - its own switch is not touched.
+  function renderContent(m) {
+    var c = S.core;
+    m.appendChild(hintIn(toggleRow('Allow creature content', !!c.contentCreature, function (on) {
+      c.contentCreature = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Content|creature', value: on ? 1 : 0 });
+    }), 'Off: events with the tag Creature are switched off.'));
+    m.appendChild(hintIn(toggleRow('Allow adultery content', !!c.contentAdultery, function (on) {
+      c.contentAdultery = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_Content|adultery', value: on ? 1 : 0 });
+    }), 'Off: events with the tag Adultery are switched off.'));
   }
 
   // An events tab: every event as a coloured panel, by groups. Sorted by state, then by name.
@@ -546,13 +809,17 @@
       if (!items.length) { return; }
       shownN += items.length;
       if (g[1]) { m.appendChild(el('h3', '', g[1])); }
+      // 0.40.1: by the name as it is drawn. Sorted by the mod's spelling, the game's mixed cases stand capitals first
+      // ("A Day in the City", "Extra Helping hand", "Meeting with the Jarl" before "a night out", "helping hand") - no
+      // alphabetical order for the eye (his screenshot of 2026-12-25).
       items.sort(function (a, b) {
-        return (ORDER[a.cl] - ORDER[b.cl]) || (a.n < b.n ? -1 : (a.n > b.n ? 1 : 0));
+        var an = pretty(a.n), bn = pretty(b.n);
+        return (ORDER[a.cl] - ORDER[b.cl]) || (an < bn ? -1 : (an > bn ? 1 : 0));
       });
       var grid = el('div', 'grid');
       items.forEach(function (e) {
         var b = button('ev ' + e.cl, '', function () { cardId = e.k + '|' + e.n; screen = 'card'; render(); });
-        b.appendChild(el('span', 'ev-n', text(e.n)));
+        b.appendChild(el('span', 'ev-n', pretty(e.n)));
         b.appendChild(el('span', 'ev-s', statusLine(e)));
         grid.appendChild(b);
       });
@@ -565,22 +832,21 @@
   }
 
   // The Petplay tab (0.22.0): its two sub-tabs across the top, then the events or the settings.
+  // 0.28.0: without a working Mothra's Petplay (absent, or present without the ServitudeNet files for it - 0.28.1)
+  // the tab only says so - the mod works on its own then. 0.38.0: while the plugin is not installed, its tab stands grey
+  // and last (see TABS).
   function renderPlugin(m) {
-    var bar = el('div', 'subtabs');
-    [['events', 'Events'], ['settings', 'Settings']].forEach(function (s) {
-      bar.appendChild(button('subtab' + (sub === s[0] ? ' sel' : ''), s[1], function () {
-        if (sub !== s[0]) { sub = s[0]; render(); }
-      }));
-    });
-    m.appendChild(bar);
-    // Changed from the panel: the mod works the change out once the game runs again, which is after the panel closes.
-    // (The note is about the lists: the Settings have none.)
-    if (stale && S.core.ai && sub !== 'settings') { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
+    if (!S.core.petplay) { m.appendChild(el('p', 'note', "Mothra's Petplay plugin not installed correctly.")); return; }
+    subTabs(m, [['events', 'Events'], ['settings', 'Settings']], sub, function (s) { sub = s; render(); });
+    // Changed from the panel: the mod rebuilds its lists at once and sends them to this open panel; until they arrive
+    // the note stands under the sub-tabs. (0.38.0: on Settings too - "Fix other MP settings" works on the plugin's events.)
+    if (stale && S.core.ai) { m.appendChild(el('p', 'note stale', 'Updating...')); }
     if (sub === 'settings') { renderSettings(m); } else { renderEvents(m, 'mp'); }
   }
 
-  // Settings (0.22.0): categories that fold up under a header with an arrow. The first is the mod's own (the narration
-  // switch); the rest are the plugin's rows as its catalog sent them. The page draws a row and reports "id, value" - it
+  // Settings (0.22.0): categories that fold up under a header with an arrow. The first is the mod's own category,
+  // "ServitudeNet" (0.38.0) - what the mod decides about the plugin; the rest are the plugin's rows as its catalog sent
+  // them. The page draws a row and reports "id, value" - it
   // does not know what the setting is. A row with a condition ("id=value") is drawn only while that setting has the value.
   function settingById(id) {
     var l = (S && S.sets) || [];
@@ -601,13 +867,14 @@
     b.appendChild(el('span', '', title));
     return b;
   }
-  // A choice of several named values: a button for each, the standing one lit.
-  function choiceRow(label, opts, current, onPick) {
+  // A choice of several named values: a button for each, the standing one lit. order: the numbers of the choices in
+  // the order they are drawn (0.30.0, the collar row); without it the choices stand in the order of their numbers.
+  function choiceRow(label, opts, current, onPick, order) {
     var r = el('div', 'row');
     r.appendChild(el('span', 'lab', label));
     var g = el('div', 'opts');
-    opts.forEach(function (o, i) {
-      g.appendChild(button(i === current ? 'on' : '', o, function () { if (i !== current) { onPick(i); } }));
+    (order || opts.map(function (o, i) { return i; })).forEach(function (i) {
+      g.appendChild(button(i === current ? 'on' : '', opts[i], function () { if (i !== current) { onPick(i); } }));
     });
     r.appendChild(g);
     return r;
@@ -618,12 +885,12 @@
     var v = num(s.value);
     if (s.type === 'toggle') {
       return toggleRow(s.label, v !== 0, function (on) {
-        s.value = on ? 1 : 0; render(); send({ cmd: 'mpset', id: s.id, value: on ? 1 : 0 });
+        s.value = on ? 1 : 0; render(); send({ cmd: 'mpset', id: s.id, value: on ? 1 : 0 }); askLists(false);
       });
     }
     if (s.type === 'choice') {
       return choiceRow(s.label, s.opts, v, function (i) {
-        s.value = i; render(); send({ cmd: 'mpset', id: s.id, value: i });
+        s.value = i; render(); send({ cmd: 'mpset', id: s.id, value: i }); askLists(false);
       });
     }
     return numberRow('set-' + s.id, s.label, s.unit, function () { return num(s.value); }, num(s.lo), num(s.hi),
@@ -632,7 +899,7 @@
   function renderSettings(m) {
     var c = S.core;
     var all = S.sets || [];
-    var cats = [{ title: 'Narration', own: true, rows: [] }];
+    var cats = [{ title: 'ServitudeNet', own: true, rows: [] }];
     var at = {};
     for (var i = 0; i < all.length; i++) {
       if (at[all[i].cat] === undefined) {
@@ -648,15 +915,49 @@
       var open = !!openCats[k.title];
       m.appendChild(catHeader(k.title, open, function (on) { openCats[k.title] = on; render(); }));
       if (!open) { return; }
-      if (k.own) {
-        // The mod's own switch: in AI mode the plugin's boxes stay silent and their text reaches the owner as narration
-        // instead. The mod stores it the other way round (story boxes on = narration off).
-        m.appendChild(toggleRow('Enable skyrimnet narration for MP events when possible', !c.storyBoxes, function (on) {
-          c.storyBoxes = on ? 0 : 1; render(); send({ cmd: 'set', key: 'MPN_StoryBoxes', value: on ? 0 : 1 });
-        }));
-      }
+      if (k.own) { renderOwnSettings(m); return; }
       vis.forEach(function (s) { m.appendChild(setRow(s)); });
     });
+    // The plugin's settings our panel does not cover (0.38.0): the button puts back what ServitudeNet needs of them - the
+    // same as every load with AI mode on. It needs AI mode on; its answer is the rebuilt lists. It stands under all the
+    // categories, at the very bottom of the page (the user's word of 2026-12-23), its hint in the same cell.
+    // 0.42.2: the button also puts right Allow adultery, the arousal limits, Petplay's own pause, its default gear, the
+    // potty breaks and the hangover talk - so the hint names no longer weights, chances and talks alone.
+    var fr = el('div', 'row');
+    var fl = el('span', 'lab');
+    fl.appendChild(el('span', 'hint', "Use if you changed Mothra's Petplay's MCM: its settings are put back so that they do not interfere with ServitudeNet."));
+    fr.appendChild(fl);
+    var fx = button('', 'Fix other MP settings', function () { stale = true; render(); send({ cmd: 'fixsettings' }); });
+    fx.disabled = !c.ai;
+    fr.appendChild(fx);
+    m.appendChild(fr);
+  }
+  // The mod's own category of Settings (0.38.0): what ServitudeNet decides about the plugin. Until 0.38.0 the narration
+  // switch stood in a category "Narration", and "Laws and registration" above all the categories. A switch with a hint
+  // carries it inside its own cell, under the label (the user's word of 2026-12-23: outside the cell it looks wrong).
+  function renderOwnSettings(m) {
+    var c = S.core;
+    // In AI mode the plugin's boxes stay silent and their text reaches the owner as narration instead. The mod stores
+    // it the other way round (story boxes on = narration off).
+    m.appendChild(toggleRow('Enable skyrimnet narration for MP events when possible', !c.storyBoxes, function (on) {
+      c.storyBoxes = on ? 0 : 1; render(); send({ cmd: 'set', key: 'MPN_StoryBoxes', value: on ? 0 : 1 });
+    }));
+    // The plugin's laws and registration (0.32.0): off = the court visit is blocked, every law is allowed, the owner and
+    // the guards are told nothing of laws. The categories stay on the page. The mod stores 1 = on. The label and the hint
+    // are the user's texts (the hint of 2026-12-19, shortened by him on 2026-12-23).
+    m.appendChild(hintIn(toggleRow('Laws and registration mechanic', !!c.lawsOn, function (on) {
+      c.lawsOn = on ? 1 : 0; render(); send({ cmd: 'set', key: 'MPN_LawsOn', value: on ? 1 : 0 });
+    }), 'Meeting with the Jarl scene disabled. Also disables prompts being sent regarding that mechanic.'));
+    // The visit to the Jarl (0.38.0): on - while the hold's court has business (the pet is not registered, or a Crown Pet
+    // pledge is due) the scene always stands in the owner's lists; off - it is drawn like any other scene. Drawn only
+    // while the laws are on: with them off there is no court visit at all. The mod stores 1 = on. The label is the user's.
+    if (c.lawsOn) {
+      var cr = toggleRow("Always put the visit to the Jarl into the owner's lists if it matters in this city (Registration, Crown Pet)", !!c.courtAlways, function (on) {
+        c.courtAlways = on ? 1 : 0; stale = true; render(); send({ cmd: 'set', key: 'MPN_CourtAlways', value: on ? 1 : 0 });
+      });
+      if (!c.courtAlways) { hintIn(cr, 'Off: the scene is drawn like any other.'); }
+      m.appendChild(cr);
+    }
   }
 
   // One event: description as the prompt has it, where it starts, status, the switch, the event's own cooldown.
@@ -667,18 +968,26 @@
     var id = e.k + '|' + e.n;
     m.appendChild(button('back', 'Back', function () { screen = 'tab'; render(); }));
     var box = el('div', 'card');
-    var h = el('h2', '', text(e.n));
+    var h = el('h2', '', pretty(e.n));
     h.appendChild(el('span', 'chip ' + e.cl, statusLine(e)));
     box.appendChild(h);
     var d = text(e.d);
     var pre = text(e.n) + ' - ';
     if (d.indexOf(pre) === 0) { d = d.slice(pre.length); }
     if (d) { box.appendChild(el('p', 'desc', d)); }
-    box.appendChild(kv('Where it starts', e.w));
+    // 0.41.0: the event's tags, under its description. An event without any shows the row with "None" (the user's word after the demo).
+    var tags = tagList(e.tg);
+    box.appendChild(kv('Tags', tags.length ? tags.join(', ') : 'None'));
+    // 0.41.1: "Conditions" (the user's word of 2026-12-25; until 0.41.0 "Where it starts"). The mod sends what the event needs:
+    // a scene - the place and, when it has them, the exact hours, as its source worded them ("in an inn, from 14:30 to
+    // 22:30" - a small first letter, since the same words stand in the owner's refusal); anything else - the place by its
+    // mark ("A town or a home", "Anywhere"). The first letter is made a capital here, as the names' style does.
+    box.appendChild(kv('Conditions', cap(e.w)));
     box.appendChild(kv('Status', statusLine(e)));
-    // The mod's own refusal to the owner, when it is the event's mechanics (not a general rule) that block it.
-    if (e.s === 'blocked' && (e.c === 'place' || e.c === 'busy' || e.c === 'repeat') && e.t && e.t !== e.d) {
-      box.appendChild(el('p', 'quote', text(e.t)));
+    // The mod's own refusal to the owner, when it is the event's mechanics (not a general rule) that block it. A place or
+    // an hour block is not quoted (0.41.1): the status names the kind and "Conditions" has just said the place and the hours.
+    if (e.s === 'blocked' && (e.c === 'busy' || e.c === 'repeat') && e.t && e.t !== e.d) {
+      box.appendChild(el('p', 'quote', prettyQuoted(e.t)));
     }
     box.appendChild(toggleRow('Enabled', !e.off, function (on) {
       setLocal(id, { off: on ? 0 : 1 });
@@ -690,6 +999,12 @@
     box.appendChild(numberRow('num-cd', 'Cooldown', 'days', function () { return e.cd || 0; }, 0, 30,
       function (v) { setLocal(id, { cd: v }); stale = true; },
       function (v) { send({ cmd: 'cd', kind: e.k, name: e.n, value: v }); }, '0 to disable'));
+    // 0.34.0: a rule of the core itself - how long it stays on the pet, in game hours. The field takes no 0.
+    if (e.h > 0) {
+      box.appendChild(numberRow('num-hours', 'Lasts', 'hours', function () { return e.h; }, 1, 48,
+        function (v) { setLocal(id, { h: v }); stale = true; },
+        function (v) { send({ cmd: 'hours', kind: e.k, name: e.n, value: v }); }));
+    }
     if (e.c === 'failed') {
       var br = el('div', 'btnrow');
       br.appendChild(button('primary', 'Try again here', function () {
@@ -711,7 +1026,7 @@
     m.appendChild(box);
   }
 
-  // "What the owner sees": the same lists the prompt gets.
+  // A list as the prompt gets it, with its count (the View sub-tab of Core; until 0.38.0 the screen "What the owner sees").
   function listSection(m, title, shown, total, lines, why) {
     var head = title;
     if (total > shown) { head += ' (' + shown + ' of ' + total + ' - there may be more)'; }
@@ -720,29 +1035,65 @@
     if (!l.length) {
       m.appendChild(el('p', 'line faint', why ? '(none: ' + why + ')' : '(none right now)'));
     } else {
-      for (var i = 0; i < l.length; i++) { m.appendChild(el('p', 'line', text(l[i]))); }
+      for (var i = 0; i < l.length; i++) { m.appendChild(el('p', 'line', prettyLead(l[i]))); }
     }
     var rest = total - shown;
     if (rest > 0) { m.appendChild(el('p', 'line faint', '(' + rest + ' more in the pool, not drawn this time)')); }
   }
-  function renderSeen(m) {
-    m.appendChild(button('back', 'Back', function () { screen = 'tab'; render(); }));
-    m.appendChild(el('h2', '', "What the owner sees"));
-    if (!S.core.ai) {
-      m.appendChild(el('p', 'note', 'AI mode is off - the owner is not being sent any lists.'));
+
+  // The owner (0.25.0): who owns the pet - picked from the NPCs standing near when the panel was opened. The mod lists
+  // who is eligible with the distance; the nearest stand first. A name asks for a yes in place. The yes goes to the mod
+  // as the candidate's number in its list, the mod closes the panel and makes the change while the game runs.
+  function ownerBack() {
+    if (ownerEnd) { ownerEnd = false; screen = 'tab'; render(); }
+    else if (ownerPick >= 0) { ownerPick = -1; render(); }
+    else { screen = 'tab'; render(); }
+  }
+  function renderOwner(m) {
+    m.appendChild(button('back', 'Back', function () { ownerBack(); }));
+    m.appendChild(el('h2', '', 'Owner'));
+    var c = S.core;
+    if (ownerEnd) {
+      // 0.29.0: the end of the relationship, asked in place - no list of candidates.
+      m.appendChild(el('p', 'desc', text('End your servitude to ' + c.owner + '?')));
+      m.appendChild(el('p', 'note', text('The devices come off, and ' + c.owner + ' is no longer your owner.')));
+      var ebr = el('div', 'btnrow');
+      ebr.appendChild(button('', 'Yes, end it', function () {
+        if (ownerSent) { return; }
+        ownerSent = true;
+        send({ cmd: 'end' });
+      }));
+      ebr.appendChild(button('', 'Back', function () { ownerBack(); }));
+      m.appendChild(ebr);
       return;
     }
-    // 0.23.0: on hold - the lists below are the last ones the mod built; the owner is not sent them now.
-    if (S.core.suspend) { m.appendChild(el('p', 'note', 'The mod is suspended.')); }
-    var v = S.seen || {};
-    listSection(m, 'Rules shown to the owner', v.dealShown, v.dealTotal, v.deals, v.whyNoDeal);
-    listSection(m, 'Scenes shown to the owner', v.evShown, v.evTotal, v.events, '');
-    listSection(m, 'Errands shown to the owner', v.errShown, v.errTotal, v.errands, '');
-    listSection(m, 'Tricks shown to the owner', v.trickShown, v.trickTotal, v.tricks, '');
-    m.appendChild(el('h3', '', 'The rest of the owner\'s picture'));
-    m.appendChild(kv('Rules on the pet', v.onPet || 'none'));
-    if (v.errand) { m.appendChild(kv('Your pet is on the errand', v.errand)); }
-    m.appendChild(kv('Lately with your pet', v.lately || 'nothing'));
+    var list = S.near || [];
+    if (ownerPick >= list.length) { ownerPick = -1; }
+    if (ownerPick < 0) {
+      if (!list.length) {
+        m.appendChild(el('p', 'note', 'Nobody is close enough. Stand nearer the one you want, then open the panel again.'));
+        return;
+      }
+      var order = list.slice().sort(function (x, y) { return x.d - y.d || x.i - y.i; });
+      for (var i = 0; i < order.length; i++) {
+        (function (k) { m.appendChild(button('pick', text(list[k].n), function () { ownerPick = k; render(); })); })(order[i].i);
+      }
+      return;
+    }
+    var name = text(list[ownerPick].n);
+    m.appendChild(el('p', 'desc', text('Make ' + name + ' your owner?')));
+    // A change: the plugin ends everything it has with the former owner first - said before the yes, not after.
+    if (c.hasOwner) {
+      m.appendChild(el('p', 'note', text("Mothra's Petplay ends its rules with " + c.owner + " first: the devices come off, and the bond starts anew.")));
+    }
+    var br = el('div', 'btnrow');
+    br.appendChild(button('', text('Yes, make ' + name + ' my owner'), function () {
+      if (ownerSent) { return; }
+      ownerSent = true;
+      send({ cmd: 'owner', index: ownerPick });
+    }));
+    br.appendChild(button('', 'Back', function () { ownerBack(); }));
+    m.appendChild(br);
   }
 
   // The frame - title, tabs, legend - is up as soon as the view is; only the content waits for the mod's data.
@@ -759,8 +1110,8 @@
       m.textContent = '';
       m.appendChild(askRow());
       document.getElementById('legend').style.display = 'none';
-      ['core', 'mp', 'own'].forEach(function (t) {
-        var b = document.getElementById('tab-' + t);
+      TABS.forEach(function (t) {
+        var b = document.getElementById('tab-' + t.id);
         b.className = 'tab';
         b.setAttribute('aria-selected', 'false');
       });
@@ -768,14 +1119,20 @@
     }
     // The legend explains the tiles: it goes with the events, not with the settings.
     document.getElementById('legend').style.display = (screen === 'tab' && tab !== 'core' && !(tab === 'mp' && sub === 'settings')) ? '' : 'none';
-    ['core', 'mp', 'own'].forEach(function (t) {
-      var on = screen === 'tab' && t === tab;
-      var b = document.getElementById('tab-' + t);
-      b.className = on ? 'tab on' : 'tab';
+    // The tabs stand in the column in their order: the core and its events, the plugins that work in this session, and
+    // last the tabs of the plugins that do not (0.38.0) - grey, but still opening. The standing one is lit.
+    var col = document.getElementById('tabs');
+    var here = TABS.filter(function (t) { return !t.ready || t.ready(S.core); });
+    TABS.filter(function (t) { return t.ready && !t.ready(S.core); }).forEach(function (t) { here.push(t); });
+    here.forEach(function (t) { col.appendChild(document.getElementById('tab-' + t.id)); });
+    TABS.forEach(function (t) {
+      var on = screen === 'tab' && t.id === tab;
+      var b = document.getElementById('tab-' + t.id);
+      b.className = on ? 'tab on' : (t.ready && !t.ready(S.core) ? 'tab absent' : 'tab');
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     // The list keeps its scroll place when the mod answers a click; a new screen starts at the top.
-    var key = screen + '|' + tab + '|' + (tab === 'mp' ? sub : '') + '|' + cardId;
+    var key = screen + '|' + tab + '|' + (tab === 'mp' ? sub : '') + '|' + (tab === 'core' ? csub : '') + '|' + cardId + '|' + (screen === 'owner' ? ownerPick + '|' + ownerEnd : '');
     var top = (key === lastKey) ? m.scrollTop : 0;
     lastKey = key;
     // A number field being typed into when the mod's data arrives must not lose its place: the page is drawn again,
@@ -784,11 +1141,11 @@
     var inField = !!(af && af.tagName === 'INPUT' && af.id);
     var keepId = inField ? af.id : '';
     m.textContent = '';
-    // Changed from the panel: the mod works the change out once the game runs again, which is after the panel closes.
-    // (On the events of the Petplay tab it stands under the sub-tabs, drawn there.)
-    if (stale && S.core.ai && !(screen === 'tab' && tab === 'mp')) { m.appendChild(el('p', 'note stale', 'The lists catch up when you close the panel.')); }
-    if (screen === 'seen') { renderSeen(m); }
-    else if (screen === 'card') { renderCard(m); }
+    // Changed from the panel: the mod rebuilds its lists right away and sends them to this open panel; until they arrive the
+    // note stands. (On a tab with sub-tabs it stands under them, drawn there.)
+    if (stale && S.core.ai && !(screen === 'tab' && (tab === 'mp' || tab === 'core'))) { m.appendChild(el('p', 'note stale', 'Updating...')); }
+    if (screen === 'card') { renderCard(m); }
+    else if (screen === 'owner') { renderOwner(m); }
     else if (tab === 'core') { renderCore(m); }
     else if (tab === 'mp') { renderPlugin(m); }
     else { renderEvents(m, tab); }
@@ -809,22 +1166,47 @@
   // Fields are cut by the character with code 1, records and list lines by the one with code 2.
   var SEP = String.fromCharCode(1);
   var SEP2 = String.fromCharCode(2);
-  var core = null, seen = null, onPet = [], rows = [], sets = [], gotChars = 0, badRows = 0;
+  var core = null, seen = null, onPet = [], rows = [], sets = [], near = [], collarNames = [], gotChars = 0, badRows = 0;
   var inPush = false;      // a push of the mod's data runs (mpnBegin ... mpnEnd): the records are collected meanwhile
+  var pushSmall = false;   // the running push goes in small batches (the mod's flag "m"): fewer records than it announced is then its own doing
+  var heldSets = [];       // 0.38.1: the settings of the plugin the page held before this push - a push that brings none leaves them
   var otherCase = null;   // a kind that arrived in a case other than lower - logged to the host log once
   var caseNoted = false;
+  var flagsNoted = false;  // 0.38.1: the flags of a push arrived in another case - logged to the host log once
   function num(v) { return parseInt(v, 10) || 0; }
   function log(msg) {
     if (window.console && console.warn) { console.warn('[ServitudeNet] page: ' + msg); }   // lands in Magelight.log
   }
 
-  window.mpnBegin = function () {
-    core = null; seen = null; onPet = []; rows = []; sets = []; gotChars = 0; badRows = 0; inPush = true;
+  // A push begins. flags (0.36.0) are letters: "s" - the settings of the plugin are not in this push, they did not change, so
+  // the ones held are kept; "m" - the event records come in small batches (asked for below when a large one got lost).
+  // 0.38.1: Papyrus keeps one spelling of a word per session, so a letter can arrive in another case ("S", "M") - in his game
+  // of 2026-12-23 the flag "s" came as "S" on every second push of an opening, and the settings of the plugin left Settings
+  // until the next opening. The flags are read without case, as the kinds are.
+  window.mpnBegin = function (flags) {
+    core = null; seen = null; onPet = []; rows = []; near = []; collarNames = []; gotChars = 0; badRows = 0; inPush = true;
+    var raw = String(flags === undefined || flags === null ? '' : flags);
+    var f = low(raw);
+    if (raw !== f && !flagsNoted) {
+      flagsNoted = true;
+      log('the flags of a push came as ' + JSON.stringify(raw) + ' - the page reads them without case');
+    }
+    if (f.indexOf('s') < 0) {
+      sets = [];
+      heldSets = (S && S.sets) || [];
+    } else {
+      heldSets = [];
+    }
+    pushSmall = f.indexOf('m') >= 0;
+    ownerSent = false;
   };
-  // AI mode, owner, Petplay installed, where we are, sample budget, repeat window, two block rules,
+  // The core record: AI mode, owner, Petplay working in this session, where we are, sample budget, repeat window, two block rules,
   // initiative hours, story boxes, failed-scene records, build number (gen), global cooldown hours,
-  // the limit of rules on the pet at once, one event per group (0.20.2), the mod suspended (0.23.0),
-  // the owner's bond (0.23.4).
+  // the limit of rules at once, one event per group (0.20.2), the mod suspended (0.23.0),
+  // the owner's bond (0.23.4), whether there is an owner (0.25.0), the collar chosen in Devices (0.26.0),
+  // the laws switch (0.32.0), the heavy bondage switch (0.34.2), the court visit switch (0.38.0),
+  // the owner's pause before a punishment in minutes (0.39.2), the limit of device rules and the two switches
+  // of content (0.41.0).
   window.mpnCore = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
@@ -833,7 +1215,24 @@
       storyBoxes: num(f[9]), failed: num(f[10]), gen: num(f[11]), cdGlobal: num(f[12]), maxRules: num(f[13]), onePerGroup: num(f[14]),
       suspend: num(f[15]),
       // 0.23.4: the owner's bond, a whole number as the owner is told it; "" - no owner, or a record of an older build.
-      bond: f.length > 16 ? text(f[16]) : '' };
+      bond: f.length > 16 ? text(f[16]) : '',
+      // 0.25.0: whether there is an owner at all (1/0) - "Choose owner…" or "Change owner…"; 0 in a record of an older build.
+      hasOwner: f.length > 17 ? num(f[17]) : 0,
+      // 0.26.0: the collar chosen in Devices - the number of its choice (0 = "No collar"); 0 in a record of an older build.
+      collar: f.length > 18 ? num(f[18]) : 0,
+      // 0.32.0: the plugin's laws and registration switched on (1/0); 1 in a record of an older build.
+      lawsOn: f.length > 19 ? num(f[19]) : 1,
+      // 0.34.2: heavy bondage outside towns, a home or a city disabled (1/0); 1 in a record of an older build.
+      ruleHeavy: f.length > 20 ? num(f[20]) : 1,
+      // 0.38.0: the visit to the Jarl always in the owner's lists while there is court business (1/0); 1 in a record of an older build.
+      courtAlways: f.length > 21 ? num(f[21]) : 1,
+      // 0.39.2: minutes between the owner's first remark about a broken rule and his call to punish; 3 in a record of an older build.
+      violRepeat: f.length > 22 ? num(f[22]) : 3,
+      // 0.41.0: of the rules at once, at most this many device rules (tag Device); 10 in a record of an older build - nothing changes there.
+      maxDeviceRules: f.length > 23 ? num(f[23]) : 10,
+      // 0.41.0: the switches of content, 1 = allowed; off in a record of an older build - as they are until the player allows.
+      contentCreature: f.length > 24 ? num(f[24]) : 0,
+      contentAdultery: f.length > 25 ? num(f[25]) : 0 };
     // A newer build already accounts for what the player changed here: the stand-ins are not needed any more.
     if (lastGen === null) {
       lastGen = core.gen;
@@ -843,8 +1242,8 @@
       stale = false;
     }
   };
-  // "What the owner sees": the three sampled lists with their counts, the rest of the owner's picture (the court
-  // visit stands inside the scene list - it is a scene).
+  // The View sub-tab of Core (until 0.38.0 the screen "What the owner sees"): the four sampled lists with their counts, the rest of the
+  // owner's picture (the court visit stands inside the scene list - it is a scene).
   window.mpnSeen = function (arg) {
     var a = String(arg); gotChars += a.length;
     var f = a.split(SEP);
@@ -868,21 +1267,45 @@
       onPet.push({ n: f[0], s: f[1] });
     }
   };
+  // Candidates for owner (0.25.0): name and distance, in the order the mod listed them. "i" is that number - it goes
+  // back with the choice; the page only puts the nearest first when it draws the list.
+  window.mpnNear = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    near = [];
+    var recs = a ? a.split(SEP2) : [];
+    for (var i = 0; i < recs.length; i++) {
+      var f = recs[i].split(SEP);
+      if (f.length !== 2) {
+        badRows++;
+        if (badRows <= 3) { log('a candidate came in ' + f.length + ' fields instead of 2: ' + recs[i].slice(0, 160)); }
+        continue;
+      }
+      near.push({ n: f[0], d: num(f[1]), i: i });
+    }
+  };
+  // The names of the collar choice (0.26.0), one per choice of the Devices category, in the order of their numbers
+  // (the numbers go back with the choice; where each stands on the page is decided when the row is drawn).
+  window.mpnCollar = function (arg) {
+    var a = String(arg); gotChars += a.length;
+    collarNames = a ? a.split(SEP2) : [];
+  };
   // Event records, several per call: kind, name, state, block code, colour class, reason, status text,
-  // description, where it starts, switched off by the player, own cooldown in game days, source (core / mp).
+  // description, where it starts, switched off by the player, own cooldown in game days, source (core / mp);
+  // 0.34.0: the hours of a rule of the core (13th field); 0.41.0: the tags as the source wrote them (14th field) - a
+  // record that carries them has the hours too, empty if there are none.
   window.mpnRows = function (arg) {
     var a = String(arg); gotChars += a.length;
     var recs = a.split(SEP2);
     for (var i = 0; i < recs.length; i++) {
       var f = recs[i].split(SEP);
-      if (f.length !== 12) {
+      if (f.length !== 12 && f.length !== 13 && f.length !== 14) {
         badRows++;
         if (badRows <= 3) { log('a record came in ' + f.length + ' fields instead of 12: ' + recs[i].slice(0, 160)); }
         continue;
       }
       if (f[0] !== low(f[0]) && otherCase === null) { otherCase = f[0]; }
       rows.push({ k: low(f[0]), n: f[1], s: low(f[2]), c: low(f[3]), cl: low(f[4]), r: f[5], t: f[6], d: f[7], w: f[8], off: num(f[9]),
-        cd: num(f[10]), src: low(f[11]) });
+        cd: num(f[10]), src: low(f[11]), h: f.length > 12 ? num(f[12]) : 0, tg: f.length > 13 ? low(f[13]) : '' });
     }
   };
   // The settings of the plugin (0.22.0), several per call: a row as the plugin's catalog wrote it, its fields cut by
@@ -924,15 +1347,30 @@
     var kinds = {};
     for (var i = 0; i < rows.length; i++) { kinds[rows[i].k] = (kinds[rows[i].k] || 0) + 1; }
     log('end - rows ' + rows.length + ' of ' + expect + ', bad ' + badRows + ', chars ' + gotChars + ', core ' +
-      (core ? 'yes' : 'no') + ', build ' + (core ? core.gen : '?') + ', sets ' + sets.length + ', kinds ' + JSON.stringify(kinds));
+      (core ? 'yes' : 'no') + ', build ' + (core ? core.gen : '?') + ', sets ' + sets.length + ', near ' + near.length +
+      ', kinds ' + JSON.stringify(kinds));
     if (otherCase !== null && !caseNoted) {
       caseNoted = true;
       log('a kind arrived as ' + JSON.stringify(otherCase) + ' - the page lower-cases it');
     }
     inPush = false;
-    S = core ? { core: core, events: rows, seen: seen || {}, onPet: onPet, sets: sets } : null;
+    // 0.38.1: a push that promised the settings and brought none (the plugin's catalog came back empty) leaves the ones the page
+    // held - whatever the flag said, the settings never vanish with a push (his screenshots of 2026-12-23)
+    if (!sets.length && heldSets.length) {
+      sets = heldSets;
+      heldSets = [];
+      log('no settings came with this push - the ones held stay');
+    }
+    S = core ? { core: core, events: rows, seen: seen || {}, onPet: onPet, sets: sets, near: near, collarNames: collarNames } : null;
     render();
     send({ cmd: 'state', rows: rows.length, expect: expect, bad: badRows, chars: gotChars });
+    // 0.36.0: records of a large batch got lost or came broken - ask for the same push again, in the small batches the mod
+    // used before 0.36.0; it keeps to them for the rest of the game session. (A small push that lost records is not asked
+    // again: the same answer would come.)
+    if (!pushSmall && expect > 0 && (rows.length < expect || badRows > 0)) {
+      log('records missing (' + rows.length + ' of ' + expect + ', bad ' + badRows + ') - asking for small batches');
+      send({ cmd: 'refresh', small: true });
+    }
   };
   // The mod calls this on every opening, before the data: start on the tabs. The page lives on between
   // openings, and a card left open last time is not where the player wants to land now.
@@ -942,8 +1380,8 @@
     render();
   };
 
-  ['core', 'mp', 'own'].forEach(function (t) {
-    document.getElementById('tab-' + t).addEventListener('click', function () { tab = t; screen = 'tab'; render(); });
+  TABS.forEach(function (t) {
+    document.getElementById('tab-' + t.id).addEventListener('click', function () { tab = t.id; screen = 'tab'; render(); });
   });
   document.getElementById('close').addEventListener('click', function () { send({ cmd: 'close' }); });
 
@@ -996,9 +1434,13 @@
       if (inField && f.blur) { f.blur(); }
       shutField(f);
       if (inField) { return; }
-      // A step back: from a screen to the tab, from the Settings sub-tab to the events, from a tab - close.
-      if (screen !== 'tab') { screen = 'tab'; render(); }
-      else if (tab === 'mp' && sub === 'settings') { sub = 'events'; render(); }
+      // A step back: from a screen to the tab (on the Owner screen first from the question back to the list), from a
+      // second sub-tab to the first (the Settings of the Petplay tab; View, Blocks or Devices of Core - 0.38.0), from a
+      // tab - close.
+      if (screen === 'owner') { ownerBack(); }
+      else if (screen !== 'tab') { screen = 'tab'; render(); }
+      else if (tab === 'core' && csub !== 'core') { csub = 'core'; render(); }
+      else if (tab === 'mp' && S.core.petplay && sub === 'settings') { sub = 'events'; render(); }
       else { send({ cmd: 'close' }); }
     }
   });

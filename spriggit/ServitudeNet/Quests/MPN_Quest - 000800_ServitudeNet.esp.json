@@ -58,6 +58,16 @@
           {
             "Name": "SN_Furniture",
             "Properties": []
+          },
+          {
+            "Name": "SN_CollarWatch",
+            "Properties": [
+              {
+                "MutagenObjectType": "ScriptObjectProperty",
+                "Name": "Bridge",
+                "Object": "000800:ServitudeNet.esp"
+              }
+            ]
           }
         ]
       }
@@ -71,7 +81,7 @@
     "StartGameEnabled"
   ],
   "Priority": 50,
-  "NextAliasID": 1,
+  "NextAliasID": 2,
   "Aliases": [
     {
       "Name": "PlayerAlias",
@@ -80,6 +90,13 @@
       ],
       "UniqueActor": "000007:Skyrim.esm",
       "VoiceTypes": "Null"
+    },
+    {
+      "Name": "OwnerAlias",
+      "ID": 1,
+      "Flags": [
+        "Optional"
+      ]
     }
   ]
 }

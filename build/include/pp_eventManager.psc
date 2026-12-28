@@ -609,21 +609,9 @@ bool function MPN_CanStartAI(pp_baseEvent e)
   return true
 endFunction
 
-; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits"): сцена была среди
-; последних N приказов владельца (список "MPN_Barred" публикует мост из
-; истории "MPN_Hist" - записи "event|имя"). Из каталога такая сцена скрыта.
-bool function MPN_EventBarred(string name)
-  string want = "event|" + name
-  int n = StorageUtil.StringListCount(none, "MPN_Barred")
-  int i = 0
-  while i < n
-    if StorageUtil.StringListGet(none, "MPN_Barred", i) == want
-      return true
-    endIf
-    i += 1
-  endWhile
-  return false
-endFunction
+; PETPLAY-AI (0.42.0): барьер повторов (MPN_EventBarred - "event|имя" в списке
+; MPN_Barred) из патча убран: окно повторов - ОДНА проверка ядра
+; (MPN_Blocks.CoreBlock, код repeat) для ивента любого источника и вида.
 
 ; PETPLAY-AI (0.11.0): может ли сцена начаться ЗДЕСЬ ПО МЕСТУ. Рецепт -
 ; ванильный PlayerAskedEvent (его собственный фильтр кандидатов): дом ->
@@ -635,9 +623,33 @@ endFunction
 ; Время суток и соседство владельца should* тоже проверяют сами -
 ; меню всегда честно. Breakfast имеет только shouldTriggerWakeUp и с
 ; этим фильтром из меню исчезает (осознанно; сообщено пользователю).
+; PETPLAY-AI (0.35.1): ИСКЛЮЧЕНИЕ - "A Day in the City": её
+; shouldTriggerEnterCity - НЕ проверка, а запуск: ditcq.start() и ожидание
+; по секунде, пока квест сцены стартует (в открытом меню ожидание не
+; вернётся вовсе). Каталог звал её на КАЖДУЮ сборку списков - раз в 10 с:
+; сборка стояла ~13 с (при открытой панели - до её закрытия) и заводила
+; квест сцены плагина без слова владельца; плагин писал в лог
+; "[PP] Day in the city failed to start!" на каждую сборку. Теперь каталог
+; спрашивает только чистыми условиями (MPN_DayInTheCityStartsHere), а квест
+; заводит действие владельца (MPN_StartSceneQuest) - как ванильный
+; triggerCityEnter перед execute. Сцены с исходниками сверены - чистые проверки.
+; PETPLAY-AI (0.41.1): найдено второе исключение - "Shop assistant" (исходников
+; нет, читал по .pex): её shouldTrigger тоже запускает квест с ожиданием; см.
+; MPN_ShopAssistantStartsHere. Каталог с 0.41.1 не зовёт её should* вовсе -
+; только чистыми условиями.
 bool function MPN_EventStartsHere(pp_baseEvent e)
   if !e
     return false
+  endIf
+  ; PETPLAY-AI (0.35.1): "A Day in the City" - без запуска её квеста (см. выше)
+  pp_eventADayInTheCity day = e as pp_eventADayInTheCity
+  if day
+    return MPN_DayInTheCityStartsHere(day)
+  endIf
+  ; PETPLAY-AI (0.41.1): "Shop assistant" - то же исключение (см. ниже)
+  pp_eventShopAssistant shop = e as pp_eventShopAssistant
+  if shop
+    return MPN_ShopAssistantStartsHere(shop)
   endIf
   Location here = lib.player.GetCurrentLocation()
   bool home = here && here.HasKeyword(LocTypePlayerHouse)
@@ -653,16 +665,200 @@ bool function MPN_EventStartsHere(pp_baseEvent e)
   return ok
 endFunction
 
+; PETPLAY-AI (0.35.1): "A Day in the City" - начинается ли здесь, БЕЗ запуска
+; её квеста. Условия те же, что в её shouldTrigger (без ditcq.start()): не
+; выключена (extended), владелец рядом, игровые часы 9..16. Место - как у
+; ванильного менеджера: вход в ГОРОД (locTypeCity); в таверне, доме и прочих
+; интерьерах сцена не начинается (там её квест и раньше сворачивался).
+bool function MPN_DayInTheCityStartsHere(pp_eventADayInTheCity day)
+  if day.extended
+    return false
+  endIf
+  Location here = lib.player.GetCurrentLocation()
+  if !here
+    return false
+  endIf
+  if !here.HasKeyword(locTypeCity)
+    return false
+  endIf
+  if !isSpouseNearby()
+    return false
+  endIf
+  float h = GameHour.GetValue()
+  return h >= 9.0 && h <= 16.0
+endFunction
+
+; PETPLAY-AI (0.35.1): завести квест сцены перед execute - то, что ванильный
+; менеджер делает до executeEvent (triggerCityEnter: shouldTriggerEnterCity
+; кандидата). Нужно двум сценам: "A Day in the City" - её shouldTriggerEnterCity
+; стартует квест и ждёт (по секунде), пока он стартует; "Shop assistant"
+; (0.41.1) - MPN_StartShopAssistantQuest ниже. Прочие сцены квеста не требуют.
+; PETPLAY-AI (0.42.1): ответ - ТРИ исхода вместо да/нет (слово пользователя
+; 26.12.2026: «почему он не отметился в нашем фреймворке как упавший и
+; исправить именно это»). До 0.42.1 «квест не встал» возвращал false, и
+; владелец слышал лишь «could not start after all - conditions changed», а
+; сцена оставалась в списках - тогда как сцена, закрывшаяся САМА после
+; запуска, записывается упавшей здесь (MPN_Actions.OnUpdate,
+; MPN_Blocks.NoteFailed). Одна и та же беда плагина - его квест не может
+; собрать свои алиасы в этом месте - отмечалась по-разному, смотря каким
+; из двух наших шагов поймана (прогон 0.42.0: «Shop display» записалась,
+; «Shop assistant» - нет).
+;   1 - квест идёт (или сцене он не нужен): сцену заводить;
+;   0 - условия сцены уже не держатся - успели измениться за разговор:
+;       отказ «conditions changed», ничего не записывается;
+;  -1 - квест сцены не встал: та же беда, что сцена, закрывшаяся при
+;       старте, - вызывающий записывает её упавшей здесь.
+; Зовёт действие владельца (MPN_Actions.StartSceneByName), не каталог:
+; startEventByName зовут только при ответе 1.
+int function MPN_StartSceneQuest(string name)
+  ; PETPLAY-AI (0.41.1): "Shop assistant" - её квест заводит только это место
+  if name == "Shop assistant"
+    pp_eventShopAssistant shop = MPN_EventByName(name) as pp_eventShopAssistant
+    if !shop
+      return 1
+    endIf
+    ; PETPLAY-AI (0.42.1): сначала её условия - те же, что спрашивает каталог.
+    ; За разговор (до 90 с ожидания его конца) игрок мог выйти из лавки, время
+    ; перейти за 16:00, владелец - отойти. Это не беда места: квест не заводим
+    ; (в чужом месте он и не встал бы - и место записалось бы виноватым)
+    if !MPN_ShopAssistantStartsHere(shop)
+      return 0
+    endIf
+    if MPN_StartShopAssistantQuest(shop)
+      return 1
+    endIf
+    return -1
+  endIf
+  if name != "A Day in the City"
+    return 1
+  endIf
+  pp_eventADayInTheCity day = MPN_EventByName(name) as pp_eventADayInTheCity
+  if !day
+    return 1
+  endIf
+  if day.shouldTriggerEnterCity(lib.player.GetCurrentLocation())
+    return 1
+  endIf
+  ; PETPLAY-AI (0.42.1): её собственная проверка не различает «условия уже не
+  ; те» и «квест не встал» - в обоих случаях false. Различаем здесь: держатся
+  ; ли ещё её условия (та же функция, что у каталога)
+  if MPN_DayInTheCityStartsHere(day)
+    return -1
+  endIf
+  return 0
+endFunction
+
+; PETPLAY-AI (0.41.1): "Shop assistant" - может ли начаться ЗДЕСЬ, только
+; условиями (слово пользователя 25.12.2026: «По хорошему мы должны именно
+; проверять условиями, а не запускать квест»). Условия - её собственные, по
+; байтам shouldTrigger в .pex 5.16.2 (исходников нет; прогнана в симуляторе
+; гейта на всех входах): лавка с типом pp_storeLocation, часы игры 8:30 <= h <
+; 16:00, владелец рядом (isSpouseNearby). Пятое её условие - ПРЕДЫДУЩАЯ
+; локация - сюда не входит: без неё её shouldTrigger отвечает false сразу
+; (ничего не запуская), а каталог звал её именно так - квест из каталога не
+; заводился никогда, зато сцена с 0.11.0 не могла начаться вовсе. В AI-режиме
+; сцену зовёт владелец словом, уже стоя в лавке, - прежняя локация не нужна
+bool function MPN_ShopAssistantStartsHere(pp_eventShopAssistant shop)
+  if !shop
+    return false
+  endIf
+  Location here = lib.player.GetCurrentLocation()
+  if !here
+    return false
+  endIf
+  if !here.HasRefType(shop.pp_storeLocation)
+    return false
+  endIf
+  float h = GameHour.GetValue()
+  if h < 8.5 || h >= 16.0
+    return false
+  endIf
+  return isSpouseNearby()
+endFunction
+
+; PETPLAY-AI (0.41.1): завести квест "Shop assistant" - тело её shouldTrigger
+; ПОСЛЕ условий, по байтам .pex: start, ожидание, пока квест стартует, будильник
+; самой сцены на 15 с (её onUpdate убирает квест, если сцена так и не началась).
+; Два отличия - мои: ожидание не без предела, как у плагина, а до 10 кругов по
+; 2 с (зависший квест не должен вешать действие владельца), и провал пишется
+; в лог. false - квест не встал: с 0.42.1 вызывающий записывает сцену упавшей
+; здесь (MPN_StartSceneQuest отвечает -1); до 0.42.1 владелец слышал лишь
+; «could not start after all». Зовёт действие владельца
+; (MPN_StartSceneQuest), не каталог
+bool function MPN_StartShopAssistantQuest(pp_eventShopAssistant shop)
+  shop.esaq.start()
+  Utility.Wait(0.1)
+  int rounds = 0
+  while shop.esaq.isStarting() && rounds < 10
+    Utility.Wait(2.0)
+    rounds += 1
+  endWhile
+  if shop.esaq.isStarting() || !shop.esaq.isRunning()
+    lib.warn("[ServitudeNet] Shop assistant: the scene's quest did not start")
+    return false
+  endIf
+  shop.RegisterForSingleUpdate(15.0)
+  return true
+endFunction
+
+; PETPLAY-AI (0.40.0): ИМЯ СЦЕНЫ, какое видит владелец. У четырёх сцен в самом
+; плагине стоит adultery = true (владелец изменяет питомцу: партнёр в постели,
+; клиенты в задней комнате, секс с помощником) - с 0.40.0 по 0.40.2 их имена
+; помечены словом в скобках. PETPLAY-AI (0.41.0): пометка ушла из имён (слово
+; пользователя 25.12.2026) - измену сцене говорит тег adultery на карточке
+; игрока (MPN_SceneTags). Имя владельца - снова имя самого плагина. Функция
+; осталась: здесь решается, какое имя видит владелец; это имя - во всех наших
+; списках, отказах, истории и ключах ("выключен", кулдаун).
+string function MPN_SceneShownName(string name)
+  return name
+endFunction
+
+; Прежнее имя сцены из списков владельца (0.40.0-0.40.2: четыре сцены с изменой
+; носили "(adultery)") - нынешнее; прочее имя - как есть. Так владелец, помнящий
+; старое имя, всё равно попадает на сцену (MPN_EventByName, StartSceneByName).
+string function MPN_ScenePlainName(string shown)
+  string[] pairs = MPN_SceneRenames()
+  int i = 0
+  while i < pairs.length
+    int bar = StringUtil.Find(pairs[i], "|")
+    if StringUtil.Substring(pairs[i], 0, bar) == shown
+      return StringUtil.Substring(pairs[i], bar + 1)
+    endIf
+    i += 1
+  endWhile
+  return shown
+endFunction
+
+; Пары "прежнее имя|нынешнее имя" - по одной на каждую из четырёх сцен, носивших
+; "(adultery)" (0.40.0-0.40.2). Мост переносит под ними "выключен", кулдауны и
+; историю старого сейва (флаг "MPN_KeysMigrated|renames3").
+string[] function MPN_SceneRenames()
+  string[] r = Utility.CreateStringArray(4)
+  r[0] = "Extra Helping hand (adultery)|Extra Helping hand"
+  r[1] = "Shop display (adultery)|Shop display"
+  r[2] = "A night out with friends (adultery)|A night out with friends"
+  r[3] = "A stop at an inn with company (adultery)|A stop at an inn with company"
+  return r
+endFunction
+
 ; PETPLAY-AI (0.11.0): событие из eventList по имени (для гейта места в
 ; MPN_Actions.StartEvent). none - не найдено.
+; PETPLAY-AI (0.40.0): ищем по имени, какое видит владелец (MPN_SceneShownName).
+; PETPLAY-AI (0.41.0): имя владельца равно имени плагина; прежнее имя сцены
+; (с "(adultery)" до 0.41.0) переводится в нынешнее (MPN_ScenePlainName) -
+; вызов по памяти не обязан падать
 pp_baseEvent function MPN_EventByName(string name)
   if !eventList
     return none
   endIf
+  name = MPN_ScenePlainName(name)
   int i = 0
   while i < eventList.length
-    if eventList[i] && eventList[i].eventName == name
-      return eventList[i]
+    if eventList[i]
+      string shown = MPN_SceneShownName(eventList[i].eventName)
+      if shown == name || (shown != eventList[i].eventName && eventList[i].eventName == name)
+        return eventList[i]
+      endIf
     endIf
     i += 1
   endWhile
@@ -676,43 +872,50 @@ endFunction
 ; Sources). Неизвестное имя -> "" (меню возьмёт санитизированный infoText).
 ; PETPLAY-AI (0.10.0): ПЕРЕПИСАНО ПО ФАКТАМ - дампы строк .pex Pet Project
 ; показали, что часть описаний лгала ("Shop assistant" - вовсе не помощь
-; магазину: питомца привязывают на витрине; "A night out" - не выход в свет,
-; а гость дома при связанном питомце; "A stop at an inn" - питомца вяжут к
-; мебели в общем зале, ночью подходят посетители; у "Marital duties" есть
-; вариант с фолловером). LLM отыгрывала описания, а не сцены.
+; магазину: питомца привязывают на витрине; "A stop at an inn" - питомца вяжут
+; к мебели в общем зале, ночью подходят посетители).
+; PETPLAY-AI (0.39.1): "Marital duties" описания не имеет - сцена выведена
+; из нашего покрытия (MPN_SceneCovered).
+; PETPLAY-AI (0.40.0): большой пересбор по коду (слово пользователя 24.12.2026;
+; у Petplay исходники есть лишь у шести сцен - остальные читаны по скомпилированному
+; коду и дампу файла плагина). "A night out" - владелец уходит из дома на вечер
+; и возвращается (прежний текст описывал вариант с друзьями); Helping hands -
+; порка помощником, а не "пользование" питомцем; "Lunch break" - питомец привязан
+; у таверны, владелец обедает внутри; "Shop assistant" - владелец идёт по делам,
+; покупатели только смотрят; "A Day in the City" - формулировка пользователя.
+; Правило пользователя: каждое описание стоит само по себе и НИКОГДА не сравнивает
+; сцену с другой (нет "more", "unlike" и тому подобного) - второй сцены может
+; не быть в списках владельца в этот момент. "Breakfast" описания не имеет -
+; сцена выведена из покрытия.
 string function MPN_EventDesc(string name)
   if name == "Walkies"
     return "Walk your pet around town on the leash, showing them off (walled city, daytime)"
   elseIf name == "Helping hand"
-    return "Ask a follower or housecarl in the house to make use of your pet"
+    return "Have your pet bound on a cross at home and let a follower whip them"
   elseIf name == "Extra Helping hand"
-    return "Offer your pet for more intimate help to a follower or housecarl in the house"
-  elseIf name == "Breakfast"
-    return "Wake your pet with demands of their attentions in bed (mornings only)"
+    return "Have your pet bound on a cross at home, let a follower whip them, then have sex with the helper"
   elseIf name == "A stop at an inn with company"
     return "Tie your pet up for the night in the inn's common room and find yourself company for your own bed"
   elseIf name == "A night out"
-    return "Tie your pet up at home for the night and bring a friend over - they share your bed, your pet serves and watches from the floor"
+    return "Tie your pet up at home for the night and go out on your own; use them as you like when you return, then sleep till morning"
   elseIf name == "A night out with friends"
-    return "Tie your pet up at home for the night and bring friends over - your pet serves while you enjoy your night"
+    return "Tie your pet up at home for the night, go out and bring a partner back to share your bed while your pet watches"
   elseIf name == "A stop at an inn"
     return "Tie your pet up for the night in the inn's common room - late visitors may help themselves while you rest"
-  elseIf name == "Marital duties"
-    return "Claim your pet's marital duties where you stand - one of your followers may be called in to share"
   elseIf name == "Lunch break"
-    return "Have lunch together in the city, your pet at heel - an old friend of yours may spot you and join"
+    return "Tie your pet up at a post outside the inn and go in for lunch; an old friend may spot you and join"
   elseIf name == "Shop assistant"
-    return "Have your pet bound on display in a shop to draw customers - the townsfolk get a good look, some do more; you see to your errands meanwhile"
+    return "Have your pet bound on display in a shop as its advertisement while you run your errands in town - the customers get a good look"
   elseIf name == "Shop display"
-    return "Put your pet on bound display in a shop to draw in the customers while you tend the counter"
+    return "Have your pet bound on display in a shop to draw in the customers while you have fun with others in the back room"
   elseIf name == "A Day in the City"
-    return "Put your pet on display at a pole in the city streets - their services offered around while you are about your business; the night watch has its perks"
+    return "Put your pet on display in the city streets while you do your business"
   elseIf name == "I Need a Drink"
     return "Lock your pet up by the inn door while you drink; offer them to the innkeeper after"
   elseIf name == "Time in the Pillory"
     return "Leave your pet locked in a town contraption while you go shopping, until you return"
   elseIf name == "Time in the Kennel"
-    return "Leave your pet locked in the city kennel for two hours while you run errands"
+    return "Leave your pet locked in the city kennel for 2 hours while you run errands"
   endIf
   return ""
 endFunction
@@ -729,27 +932,138 @@ string function MPN_OneLine(string t)
   return t
 endFunction
 
+; PETPLAY-AI (0.41.1): УСЛОВИЯ СЦЕН - место и часы, одна таблица. Слово
+; пользователя 25.12.2026: «Нам нужно разделить подсказку блокировки сцен
+; "it does not begin here" на "it does not begin here" и "it does not begin at
+; this hour" - в зависимости от конкретной причины. Переименовать в карточке
+; ивента "Where it starts" в "Conditions" и помимо места (уже выводится) также
+; выводить точный временной промежуток (если его есть). Если его нет (вроде в
+; A time on display нет ограничения по времени), то не выводить».
+; Где что читается: Walkies, I Need a Drink, Time in the Pillory, Time in the
+; Kennel, A Day in the City - по исходникам слотов (WhyNot / CanStart /
+; MPN_DayInTheCityStartsHere); Helping hand (обе), Lunch break, A night out
+; (обе), Shop assistant (обе), A stop at an inn (обе) - по дизассембляции их
+; pex (исходников нет: shouldTrigger); какие имена и варианты (adultery) сидят
+; на одном скрипте - по VMAD квеста событий в esp. Сцены вне нашего покрытия
+; (Breakfast, A Long Day in the City, Marital duties) и визит к двору (строку
+; собирает мост) здесь не нужны.
+; Прочие условия сцены (владелец рядом, не верхом, другой разговор, второй
+; день после обеда) в таблицу не входят: каталог по-прежнему спрашивает саму
+; сцену (MPN_EventStartsHere), а когда та не может начаться, таблица называет
+; ПРИЧИНУ - вне своих часов код hour, иначе place - и точные условия в отказе
+; владельцу. Строка таблицы: "место|от|до" - часы игры дробью (14.5 = 14:30),
+; "-" = любое время; место - с маленькой буквы: оно же стоит в отказе.
+string function MPN_SceneRule(string name)
+  if name == "Walkies"
+    return "outdoors in a walled city|8|20"
+  elseif name == "I Need a Drink"
+    return "in an inn|20|4"
+  elseif name == "Time in the Pillory"
+    return "outdoors in a hold capital|8|18"
+  elseif name == "Time in the Kennel"
+    return "outdoors in Whiterun, Solitude, Markarth, Windhelm or Riften|-|-"
+  elseif name == "A Day in the City"
+    return "in a city|9|16"
+  elseif name == "Helping hand" || name == "Extra Helping hand"
+    return "at home|11.5|20"
+  elseif name == "Lunch break"
+    return "outdoors in a city|11|17"
+  elseif name == "A night out" || name == "A night out with friends"
+    return "at home|16.25|22"
+  elseif name == "Shop assistant" || name == "Shop display"
+    return "in a shop|8.5|16"
+  elseif name == "A stop at an inn" || name == "A stop at an inn with company"
+    return "in an inn|14.5|22.5"
+  endIf
+  return ""
+endFunction
+
+; Час игры дробью - как на часах: 14.5 -> "14:30", 8 -> "8:00"
+string function MPN_HourText(float h)
+  int whole = h as Int
+  int minutes = ((h - (whole as Float)) * 60.0 + 0.5) as Int
+  if minutes >= 60
+    whole += 1
+    minutes -= 60
+  endIf
+  string m = minutes as String
+  if minutes < 10
+    m = "0" + m
+  endIf
+  return (whole as String) + ":" + m
+endFunction
+
+; Условия сцены одной строкой - карточке ("Conditions") и отказам владельцу:
+; "in an inn, from 14:30 to 22:30"; сцена любого времени - одно место; сцены
+; нет в таблице - ""
+string function MPN_SceneConditions(string name)
+  string rule = MPN_SceneRule(name)
+  if rule == ""
+    return ""
+  endIf
+  string place = MPN_Blocks.Field(rule, 0)
+  string from = MPN_Blocks.Field(rule, 1)
+  if from == "-"
+    return place
+  endIf
+  return place + ", from " + MPN_HourText(from as Float) + " to " + MPN_HourText(MPN_Blocks.Field(rule, 2) as Float)
+endFunction
+
+; Вне своих часов ли сцена сейчас. Только у сцены с часами; окно через полночь
+; (20 -> 4) читается как положено
+bool function MPN_SceneHourWrong(string name)
+  string rule = MPN_SceneRule(name)
+  if rule == ""
+    return false
+  endIf
+  string from = MPN_Blocks.Field(rule, 1)
+  if from == "-"
+    return false
+  endIf
+  float a = from as Float
+  float b = MPN_Blocks.Field(rule, 2) as Float
+  float h = GameHour.GetValue()
+  if a <= b
+    return h < a || h > b
+  endIf
+  return h < a && h > b
+endFunction
+
 ; PETPLAY-AI (0.14.0): ЕДИНАЯ правда о сцене - "" = может начаться прямо
 ; сейчас, иначе "code|текст отказа". Эту же функцию зовут каталог
 ; (MPN_EventCatalog) и действие (MPN_Actions.StartEvent) - дублей "пул +
 ; гейт" нет. Тексты - прежние отказы действия, дословно. Правила ядра
-; (off/failed/dungeon/sense) добавляет MPN_Blocks.CoreBlock.
+; (off/failed/dungeon/sense) добавляет MPN_Blocks.CoreBlock - с 0.42.0 и окно
+; повторов (код repeat): собственная проверка сцены убрана
 string function MPN_EventBlockReason(pp_baseEvent e)
   if !e
     return "busy|it cannot start right now"
-  endIf
-  ; PETPLAY-AI: барьер повторов (вкладка MCM "Owner Limits"): сцена была в
-  ; последних N приказах владельца - в скоупе её нет; вызов по памяти -
-  ; честный отказ сразу, без фальстарт-роундтрипа
-  if MPN_EventBarred(e.eventName)
-    return "repeat|You made this scene not long ago - reach for something else this time"
   endIf
   ; PETPLAY-AI (0.11.0): сцена должна начинаться в своём месте (0665 и так
   ; говорит "a scene begins in its proper place and time"). Кейс 12/08:
   ; Walkies, запущенная в таверне, молча умирала в execute() и вешала
   ; менеджер событий.
+  ; PETPLAY-AI (0.41.1): причина называется точно (слово пользователя
+  ; 25.12.2026): сцена вне своих часов - код hour и когда звать снова; иначе
+  ; место - код place и куда идти. Условия - из таблицы (MPN_SceneConditions);
+  ; сцены вне таблицы - прежний общий отказ
   if !MPN_EventStartsHere(e)
-    return "place|The '" + e.eventName + "' scene does not begin here - it wants its proper place and hour. Say where you two are going, and call it again once you are there"
+    string nm = MPN_SceneShownName(e.eventName)
+    string where = MPN_SceneConditions(nm)
+    if where == ""
+      return "place|The '" + nm + "' scene does not begin here - it wants its proper place and hour. Say where you two are going, and call it again once you are there"
+    elseif MPN_SceneHourWrong(nm)
+      return "hour|The '" + nm + "' scene does not begin at this hour - it begins " + where + ". Call it again then"
+    endIf
+    return "place|The '" + nm + "' scene does not begin here - it begins " + where + ". Say where you two are going, and call it again once you are there"
+  endIf
+  ; PETPLAY-AI (0.40.2): тяжёлый бондаж на питомце - у MP при нём не
+  ; начинается ни одна сцена (его собственное условие canStartEvent), а
+  ; владелец до 0.40.2 читал безликое "it cannot start right now". Теперь -
+  ; понятная причина (слово пользователя 25.12.2026); тот же отказ - у сцены
+  ; ядра (MPN_Blocks.HeavySceneBlock)
+  if SN_Rules.HeavyWorn()
+    return MPN_Blocks.HeavySceneBlock()
   endIf
   if !MPN_CanStartAI(e)
     return "busy|it cannot start right now"
@@ -759,9 +1073,11 @@ endFunction
 
 ; PETPLAY-AI (0.14.0): каталог-строка одной сцены (формат - MPN_Blocks.Row):
 ; "имя|теги|code|текст". Описания - голосом владельца (MPN_EventDesc; фолбэк
-; - infoText в одну строку). Теги сцен MP: town (город, дом, таверна - не
-; данж и не глушь), heavy (долгие и сильно ограничивающие) - по ним ядро
-; применяет правило данжа и правило смысла.
+; - infoText в одну строку). Теги - MPN_SceneTags; правила ядра по тегу town
+; (правило смысла) применяет мост.
+; PETPLAY-AI (0.41.0): имя строки - имя самого плагина (MPN_SceneShownName; с
+; 0.40.0 по 0.40.2 четыре сцены носили "(adultery)") - по нему идут списки,
+; история, "выключен" и кулдаун
 string function MPN_EventRowOf(pp_baseEvent e)
   string d = MPN_EventDesc(e.eventName)
   if d == ""
@@ -776,7 +1092,55 @@ string function MPN_EventRowOf(pp_baseEvent e)
   if StringUtil.GetLength(d) > 160
     d = StringUtil.Substring(d, 0, 160)
   endIf
-  return MPN_Blocks.Row(e.eventName, "town,heavy", MPN_EventBlockReason(e), e.eventName + " - " + d)
+  string nm = MPN_SceneShownName(e.eventName)
+  ; PETPLAY-AI (0.41.1): условия сцены - карточке игрока (строка "Conditions":
+  ; место и часы из таблицы, MPN_SceneRule)
+  MPN_Blocks.Conditions("scene", nm, MPN_SceneConditions(nm))
+  ; PETPLAY-AI (0.41.1): две сцены закрывают питомца в устройство Devious
+  ; Devices: Contraptions - без мода стоят серыми, "Requires ..." (слово
+  ; пользователя 25.12.2026). Мод спрашивается молча (IsPluginFound): их
+  ; собственный Zadc() звал бы GetFormFromFile по отсутствующему файлу
+  string lacking = ""
+  if nm == "I Need a Drink" || nm == "Time in the Pillory"
+    if !PO3_SKSEFunctions.IsPluginFound("Devious Devices - Contraptions.esm")
+      lacking = "Devious Devices: Contraptions"
+    endIf
+  endIf
+  MPN_Blocks.Requires("scene", nm, lacking)
+  return MPN_Blocks.Row(nm, MPN_SceneTags(e), MPN_EventBlockReason(e), nm + " - " + d)
+endFunction
+
+; PETPLAY-AI (0.41.0): ТЕГИ сцены - поле тегов её строки каталога; на карточке
+; игрока их рисует страница (MPN_UI.EventRecord). town - служебная пометка
+; ядра (город, дом, таверна: правило смысла и место в "Conditions"); adultery -
+; свойство самого события плагина (владелец изменяет питомцу); long - список
+; пользователя (MPN_SceneLong). Прежняя общая пометка heavy ушла: ядро читало
+; по ней правило данжа до 0.20.1, а на карточке она звала бы тяжёлым бондажем
+; всякую сцену
+string function MPN_SceneTags(pp_baseEvent e)
+  string t = "town"
+  if e.adultery
+    t += ",adultery"
+  endIf
+  if MPN_SceneLong(e.eventName)
+    t += ",long"
+  endIf
+  return t
+endFunction
+
+; Долгая сцена - по списку пользователя (слово 25.12.2026): «A night out (обе),
+; a stop at an inn (обе), helping hand (обе), a day in the city, shop display,
+; shop assistant, Jarl». Визит к Ярлу - десятый, его строку собирает мост.
+; У самого Petplay долгая (shortEvent = false) из наших сцен только одна -
+; визит к Ярлу; остальные девять он назвал долгими сам, пометка Long идёт
+; отсюда, а не от свойства события
+bool function MPN_SceneLong(string name)
+  if name == "A night out" || name == "A night out with friends" || name == "A stop at an inn" || name == "A stop at an inn with company"
+    return true
+  elseIf name == "Helping hand" || name == "Extra Helping hand" || name == "A Day in the City" || name == "Shop assistant" || name == "Shop display"
+    return true
+  endIf
+  return false
 endFunction
 
 ; PETPLAY-AI (0.14.0): каталог-строка сцены по имени (для действия
@@ -786,18 +1150,43 @@ string function MPN_EventRow(string name)
   if !e
     return ""
   endIf
-  if e.eventName == "Deals" || e.eventName == "Meeting with the Jarl"
+  if !MPN_SceneCovered(e.eventName)
     return ""
   endIf
   return MPN_EventRowOf(e)
 endFunction
 
+; PETPLAY-AI (0.39.1): сцена ВНЕ нашего покрытия - её нет в каталоге и по
+; имени она не запускается (владельцу список её не называет, вызов по памяти
+; получает отказ маршрута). "Deals" - сделки ИИ ведёт сам; "Meeting with the
+; Jarl" - стартом по имени не работает (hold ставит только Begin), визит к
+; двору мост кладёт отдельной строкой массива сцен (действием
+; ServitudeNetScene, с 0.18.0; его тело в MPN_Actions - VisitCourt);
+; "Marital duties" - лишняя, повторяет секс-трюк (слово пользователя
+; 24.12.2026). Код самого Petplay не тронут.
+; PETPLAY-AI (0.40.0): + "A Long Day in the City" - в Petplay 5.16.2 выключена
+; самим автором (её shouldTrigger всегда false, вес сбрасывается в 0 при
+; загрузке: регистрация заменена визитом к Ярлу), у нас стояла вечно
+; заблокированной строкой с "пустой" подсказкой; + "Breakfast" - нашу проверку
+; места не проходит никогда (у неё есть только триггер "проснулся"), а
+; собственный триггер Petplay в AI-режиме выключен - владельцу её не запустить.
+; Обе убрать - слово пользователя 24.12.2026.
+bool function MPN_SceneCovered(string name)
+  if name == "Deals" || name == "Meeting with the Jarl" || name == "Marital duties"
+    return false
+  endIf
+  if name == "A Long Day in the City" || name == "Breakfast"
+    return false
+  endIf
+  return true
+endFunction
+
 ; PETPLAY-AI (0.14.0): КАТАЛОГ сцен массивом строк - по КАЖДОЙ сцене
 ; eventList, включая блокнутую (прежде - пул только из стартуемых,
-; MPN_EventMenuLines). "Deals" исключён - сделки ИИ ведёт сам; "Meeting
-; with the Jarl" стартом по имени не работает (hold ставит только Begin) -
-; визит к двору мост кладёт отдельной строкой массива сцен (действием
-; ServitudeNetScene, с 0.18.0; его тело в MPN_Actions - VisitCourt). Фильтр локации (данж,
+; MPN_EventMenuLines). Сцены вне нашего покрытия (MPN_SceneCovered:
+; "Deals", "Meeting with the Jarl", с 0.39.1 "Marital duties", с 0.40.0
+; "A Long Day in the City" и "Breakfast")
+; исключены. Фильтр локации (данж,
 ; wilderness) и окно повторов теперь решает ядро (MPN_Blocks) по тегам и
 ; коду; статусы и выборку "x из y" строит мост.
 string[] function MPN_EventCatalog()
@@ -808,7 +1197,7 @@ string[] function MPN_EventCatalog()
   int i = 0
   while i < eventList.length && eventList[i] != none
     pp_baseEvent e = eventList[i]
-    if e.eventName != "Deals" && e.eventName != "Meeting with the Jarl"
+    if MPN_SceneCovered(e.eventName)
       rows = Utility.ResizeStringArray(rows, rows.Length + 1)
       rows[rows.Length - 1] = MPN_EventRowOf(e)
     endIf

@@ -12,7 +12,7 @@ parameterMapping:
   - type: speaker
   - type: dynamic
     name: ruleName
-    description: "Exact rule name from your rule list, e.g. 'Gag' or 'Naked in town'."
+    description: "Exact rule name from your rule list, e.g. 'Gag' or 'Naked'."
 
 eligibilityRules:
   - conditions:
@@ -30,6 +30,7 @@ eligibilityRules:
         arguments: ["currentActor"]
         comparisonOperator: "=="
         expectedValue: false
+      # 0.34.0: no "Mothra's Petplay installed" condition any more - the rules of the core itself (Gag) are set by the same action.
     logicalOperator: AND
     required: true
 

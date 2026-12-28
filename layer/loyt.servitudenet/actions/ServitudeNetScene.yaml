@@ -13,7 +13,7 @@ parameterMapping:
   - type: speaker
   - type: dynamic
     name: sceneName
-    description: "Exact scene name from your scene list, e.g. 'Time in the Kennel' or 'A night on display'."
+    description: "Exact scene name from your scene list, e.g. 'Time in the Kennel' or 'A time on display'."
 
 eligibilityRules:
   - conditions:

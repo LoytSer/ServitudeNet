@@ -10,3 +10,9 @@ Papyrus проверяет типы аргументов в рантайме, о
 ;                               bool speedup, int maxSeedupTimeScale)
 function waitGameTimeNoJump(float hours, string callback, Message jumpMsg, bool speedup, int maxSeedupTimeScale)
 endFunction
+
+; real .pex: waitGameTime(float Hours, string callback, Message jumpMsg) -> bool
+; (0.26.0: вызов из pp_lib, сверено с .pex)
+bool function waitGameTime(float hours, string callback, Message jumpMsg)
+  return false
+endFunction

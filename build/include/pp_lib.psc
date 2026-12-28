@@ -287,7 +287,9 @@ function update()
     ; Update to 2.1.1
     if version < 50
       prefs.reinitalizeAllActors()
-      prefs.initActor(marriage.spouse)
+      ; PETPLAY-AI (0.26.0): как в выпущенном pp_lib.pex - там второй аргумент
+      ; передаётся явно (false); в исходнике из пакета 5.16.2 он опущен
+      prefs.initActor(marriage.spouse, false)
     endIf 
 
     ; Update to 2.2.0
@@ -736,6 +738,11 @@ function validatePlugs()
 endFunction
 
 function equipPetCollar()
+  ; PETPLAY-AI (0.26.0, 0.28.1): ошейник - дело ServitudeNet (категория Devices его
+  ; панели): выбранный там надевает и держит сам ServitudeNet (SN_Collar), при
+  ; "No collar" ошейника нет вовсе. Ошейник Petplay отсюда не надевается никогда,
+  ; и ничей чужой им не подменяется. Ниже - как было у Petplay
+  return
   if player.isEquipped(collarScript)
     return ; already wearing the pet collar
   endIf

@@ -20,9 +20,9 @@ String Function TypeDeal() Global
     Return "ServitudeNet_rule"
 EndFunction
 
-String Function TypeOffense() Global
-    Return "ServitudeNet_offense"
-EndFunction
+; PETPLAY-AI (0.42.0): тип ServitudeNet_offense и его два отправителя ушли -
+; висящего нарушения в моде больше нет (решение пользователя 25.12.2026).
+; Прежние записи истории SkyrimNet со старым типом остаются - это история
 
 String Function TypePunishment() Global
     Return "ServitudeNet_punishment"
@@ -62,11 +62,15 @@ Function SendDealEvent(String action, String deal, String details, Actor akOwner
         text = "The rule '" + deal + "' on " + p + " is no longer in effect - it waits for " + o + "'s word"
     ElseIf action == "completed"
         text = o + " released " + p + " from the rule '" + deal + "' and gave a small reward"
-    ElseIf action == "broken"
-        text = o + " declared the rule broken: " + deal
-        If details != ""
-            text = text + " (" + details + ")"
-        EndIf
+    ElseIf action == "freed"
+        ; PETPLAY-AI (0.34.0): собственное правило ядра закрыто - без награды (свои правила её не дают)
+        text = o + " freed " + p + " from the rule '" + deal + "'"
+    ; PETPLAY-AI (0.42.0): правило, которое Petplay рвёт сам (правило-задача:
+    ; счётчик или срок; правила о еде - с первого куска), закрыто в тот же миг.
+    ; Владельцу и истории - ФАКТ без вердикта: до 0.42.0 читалось «объявил
+    ; правило нарушенным», и за этим шло висящее нарушение
+    ElseIf action == "failed"
+        text = "The rule '" + deal + "' on " + p + " failed and is closed"
     ElseIf action == "ended"
         text = o + " lifted the rule '" + deal + "' by their own decision"
         If details != ""
@@ -80,36 +84,33 @@ Function SendDealEvent(String action, String deal, String details, Actor akOwner
     SkyrimNetApi.RegisterEvent(TypeDeal(), text + ".", akOwner, akPet)
 EndFunction
 
-Function SendOffenseEvent(String offense, Int weight, Actor akOwner, Actor akPet) Global
-    String text = akOwner.GetDisplayName() + " learned of an offense: " + akPet.GetDisplayName() + " " + OffensePhrase(offense) + "."
-    SkyrimNetApi.RegisterEvent(TypeOffense(), text, akOwner, akPet)
-EndFunction
-
-Function SendForgivenEvent(Actor akOwner, Actor akPet) Global
-    String text = akOwner.GetDisplayName() + " forgave " + akPet.GetDisplayName() + " and let the matter drop."
-    SkyrimNetApi.RegisterEvent(TypeOffense(), text, akOwner, akPet)
-EndFunction
-
-Function SendPunishmentEvent(String reason, Float bondLoss, Int goldTaken, Actor akOwner, Actor akPet) Global
-    String o = akOwner.GetDisplayName()
-    String text = o + " punished " + akPet.GetDisplayName() + " for " + reason + " (bond -" + (bondLoss as Int)
-    If goldTaken > 0
-        text = text + ", " + goldTaken + " gold taken as compensation"
-    EndIf
-    text = text + ")."
+; PETPLAY-AI (0.33.0): bond - целое число ядра; наказание золота не забирает
+; ("нормальный punish" - позже, решение пользователя), суммы в событии нет.
+Function SendPunishmentEvent(String reason, Int bondLoss, Actor akOwner, Actor akPet) Global
+    String text = akOwner.GetDisplayName() + " punished " + akPet.GetDisplayName() + " for " + reason + " (bond -" + bondLoss + ")."
     SkyrimNetApi.RegisterEvent(TypePunishment(), text, akOwner, akPet)
 EndFunction
 
-Function SendBondEvent(Float change, Float value, String reason, Actor akOwner, Actor akPet) Global
+Function SendBondEvent(Int change, Int value, String reason, Actor akOwner, Actor akPet) Global
     String sign = "-"
-    Float mag = change
-    If change >= 0.0
+    Int mag = change
+    If change >= 0
         sign = "+"
     Else
-        mag = change * -1.0
+        mag = change * -1
     EndIf
-    String text = akOwner.GetDisplayName() + " judged " + akPet.GetDisplayName() + ": bond " + sign + (mag as Int) + " (" + reason + "), now " + (value as Int) + "/100."
+    String text = akOwner.GetDisplayName() + " judged " + akPet.GetDisplayName() + ": bond " + sign + mag + " (" + reason + "), now " + value + "/100."
     SkyrimNetApi.RegisterEvent(TypeBond(), text, akOwner, akPet)
+EndFunction
+
+; PETPLAY-AI (0.33.0): уведомление игроку об изменении bond (текст пользователя,
+; 2026-12-19). Только когда число сдвинулось на деле: у края (0 / 100) молчит.
+Function NotifyBond(Int moved) Global
+    If moved > 0
+        Debug.Notification("[ServitudeNet] Your bond improved by " + moved + ".")
+    ElseIf moved < 0
+        Debug.Notification("[ServitudeNet] Your bond dropped by " + (0 - moved) + ".")
+    EndIf
 EndFunction
 
 Function SendAIEvent(Bool enabled, Actor akOwner, Actor akPet) Global
@@ -210,25 +211,4 @@ EndFunction
 Function SendTrickEvent(String name, Actor akOwner, Actor akPet) Global
     String text = akOwner.GetDisplayName() + " had " + akPet.GetDisplayName() + " do the '" + name + "' trick."
     SkyrimNetApi.RegisterEvent(TypeTrick(), text, akOwner, akPet)
-EndFunction
-
-; Как нарушение называется для владельца. Внутри Mothra's Petplay
-; сорванная сделка так и записана - "broken deal" (тот же знак читает и
-; ванильный режим при выключенном AI), поэтому знак не меняется: владельцу
-; он переводится здесь. PETPLAY-AI (0.17.0): для владельца сделки - rules.
-String Function OffenseText(String offense) Global
-    If offense == "broken deal" || offense == "broken rule"
-        Return "broken rule"
-    EndIf
-    Return offense
-EndFunction
-
-; Человеческая формулировка нарушения для текста события.
-String Function OffensePhrase(String offense) Global
-    If offense == "broken deal" || offense == "broken rule"
-        Return "broke a rule"
-    ElseIf offense == "arrested"
-        Return "got arrested"
-    EndIf
-    Return offense
 EndFunction

@@ -249,7 +249,15 @@ Function Publish()
 EndFunction
 
 ; why: shown in the log
+; PETPLAY-AI (0.33.0): в AI-режиме bond Petplay заморожен (решение пользователя):
+; bond для ИИ - число ядра ServitudeNet (ключ MPN_Bond), с этим Mod не сводится;
+; свои +bond за сцену, поручение, миску и отчёт Petplay не начисляет, ранг не
+; меняет - и его уведомления "Your bond with ... has grown / has weakened"
+; не спорят с нашим числом. Вне AI-режима - как в ванили.
 Function AddBond(Float amount, String why)
+	If MPN_AIOn()
+		Return
+	EndIf
 	If !HasOwner() || amount == 0.0
 		Return
 	EndIf
@@ -310,6 +318,12 @@ Function Begin(Actor who)
 		mm.debugSkipToPet()
 	EndIf
 	Deals().RepairSpouseLinks()
+	; PETPLAY-AI (0.26.0): ошейник выбран в ServitudeNet (категория Devices) -
+		; надеть его. Ошейник самого Petplay не надевается никогда (0.28.1):
+	; equipPetCollar молчит (см. patch/pp_lib.psc)
+	If SN_Collar.Active()
+		MPN_CollarOn()
+	EndIf
 	Bool spouse = IsSpouse(who)
 	wasSpouse = spouse
 	initDone = True
@@ -321,7 +335,12 @@ Function Begin(Actor who)
 	EndIf
 	lastRank = Rank()
 	Lib().log("[owner] " + who.GetDisplayName() + " is now your owner (bond " + Bond + ")")
-	Story(BeginText(who, spouse))
+	; PETPLAY-AI (0.30.0): в AI-режиме старт отношений озвучивает мост - наррация
+	; владельцу своим словом (MPN_Bridge ArmStartWord); текст Petplay тогда не
+	; нужен. Вне AI-режима - как было
+	If !MPN_AIOn()
+		Story(BeginText(who, spouse))
+	EndIf
 EndFunction
 
 String Function BeginText(Actor who, Bool spouse)
@@ -403,6 +422,9 @@ Function EndOwnership()
 	EndIf
 	lib.unequipPetArmbinder()
 	lib.unequipAllCommonItems()
+	; PETPLAY-AI (0.26.0): ошейник, выбранный в ServitudeNet, уходит вместе с
+	; остальным (снимет только его и только если надет именно он)
+	SN_Collar.TakeOff(lib.player, SN_Collar.Choice())
 	If mm.ticker
 		mm.ticker.Stop()
 	EndIf
@@ -421,6 +443,41 @@ Function EndOwnership()
 	wasSpouse = False
 	lastRank = -1
 	Lib().log("[owner] ownership ended")
+EndFunction
+
+; PETPLAY-AI (0.26.0): ошейник по выбору игрока (ServitudeNet, категория
+; Devices; сам ошейник - ядро, SN_Collar). Зовётся из Begin при старте
+; отношений и из моста (MPN_Bridge.CollarApplyNow), когда выбор сменён при
+; живых отношениях. prev - прежний выбор (0 = "No collar"): он нужен, чтобы
+; снять прежде выбранный DD, когда игрок выбрал "No collar". PETPLAY-AI
+; (0.28.1): при "No collar" ошейника нет вовсе - ошейник самого Petplay тоже
+; не надевается (предмет квестовый, снять его умеет только Petplay)
+Function MPN_CollarOn(Int prev = -1)
+	pp_lib l = Lib()
+	If !l
+		Return
+	EndIf
+	Actor pl = l.player
+	If !SN_Collar.Active()
+		; "No collar": наш прежде выбранный - снять, ошейник самого Petplay не
+		; надевать (надетый - снять)
+		If prev > 0
+			SN_Collar.TakeOff(pl, prev)
+		EndIf
+		If pl.IsEquipped(l.collarScript)
+			l.unequipPetCollar()
+		EndIf
+		Return
+	EndIf
+	If pl.IsEquipped(l.collarScript)
+		l.unequipPetCollar()
+	EndIf
+	Bool ok = SN_Collar.PutOn(pl, True)
+	; смена одного нашего ошейника на другой: DD оставляет прежний предмет в
+	; инвентаре (его замена старый не уничтожает) - убираем
+	If ok && prev > 0 && prev != SN_Collar.Choice()
+		SN_Collar.Discard(pl, prev)
+	EndIf
 EndFunction
 
 ; ---------------------------------------------------------------------------
@@ -529,21 +586,20 @@ Function Offense(String what, Int weight)
 	If !HasOwner()
 		Return
 	EndIf
+	; PETPLAY-AI (0.42.0): в AI-режиме нарушений-«долгов» нет - ни долга, ни
+	; очереди наказания, ни события мосту (слово пользователя 25.12.2026:
+	; висящего нарушения не должно быть у нас вообще; рудиментом времён, когда
+	; мод был только интеграцией, его назвал мой план 0.42.0). Правило, которое
+	; Petplay рвёт сам, закрывает патч (pc_DealsQuest.MPNFailClose) и сообщает
+	; владельцу фактом; арест владельцу не сообщается - моё решение из того же
+	; плана. Вне AI-режима - как было
+	If MPN_AIOn()
+		Return
+	EndIf
 	Debt += weight
 	StorageUtil.SetStringValue(None, "pc_lastOffense", what)
 	StorageUtil.AdjustIntValue(None, "pc_offenses", 1)
 	Lib().log("[punish] offense: " + what + " (+" + weight + ", debt " + Debt + ")")
-	; PETPLAY-AI: в режиме ИИ-доминанта наказание не ставится в автоочередь -
-	; мост (MothrasPetplayAI) получает событие, и решение принимает нейросеть
-	If MPN_AIOn()
-		Int h = ModEvent.Create("MPN_Offense")
-		If h
-			ModEvent.PushString(h, what)
-			ModEvent.PushFloat(h, weight as Float)
-			ModEvent.Send(h)
-		EndIf
-		Return
-	EndIf
 	Deals().QueuePunish(what)
 EndFunction
 
